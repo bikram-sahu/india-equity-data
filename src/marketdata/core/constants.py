@@ -1,0 +1,50 @@
+"""Constants for the marketdata package.
+
+NSE index tickers, reporting lag defaults, and exchange-specific values.
+"""
+
+from typing import Dict, List
+
+# NSE index name -> Yahoo Finance ticker mapping
+NSE_INDEX_TICKERS: Dict[str, str] = {
+    "NIFTY50": "^NSEI",
+    "NIFTY200": "^CNX200",
+    "NIFTY500": "^CRSLDX",
+    "NIFTYBANK": "^NSEBANK",
+    "NIFTYNEXT50": "^NSMIDCP",
+    "NIFTYIT": "^CNXIT",
+    "NIFTYMIDCAP150": "^CNX150",
+    "NIFTYSMALLCAP250": "^CNX250",
+}
+
+# Default NIFTY 50 constituents (static fallback)
+NIFTY50_FALLBACK: List[str] = [
+    "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK",
+    "HINDUNILVR", "ITC", "SBIN", "BHARTIARTL", "KOTAKBANK",
+    "LT", "AXISBANK", "BAJFINANCE", "ASIANPAINT", "MARUTI",
+    "TITAN", "SUNPHARMA", "NESTLEIND", "TATAMOTORS", "ULTRACEMCO",
+    "BAJAJFINSV", "WIPRO", "HCLTECH", "ONGC", "NTPC",
+    "POWERGRID", "M&M", "ADANIENT", "ADANIPORTS", "COALINDIA",
+    "JSWSTEEL", "TATASTEEL", "TECHM", "INDUSINDBK", "HINDALCO",
+    "DRREDDY", "DIVISLAB", "CIPLA", "APOLLOHOSP", "EICHERMOT",
+    "GRASIM", "SBILIFE", "BPCL", "BRITANNIA", "HDFCLIFE",
+    "TATACONSUM", "HEROMOTOCO", "BAJAJ-AUTO", "LTIM", "BEL",
+]
+
+# Fundamental reporting lag defaults (days after period end)
+QUARTERLY_REPORTING_LAG_DAYS = 45
+ANNUAL_REPORTING_LAG_DAYS = 90
+
+# Data quality thresholds
+DEFAULT_OUTLIER_SIGMA = 5.0
+DEFAULT_MAX_FFILL_DAYS = 5
+DEFAULT_MIN_LIQUID_VOLUME = 100_000
+DEFAULT_MIN_TRADING_DAYS = 200
+STALENESS_WARNING_DAYS = 3
+STALENESS_ERROR_DAYS = 7
+MIN_COMPLETENESS_RATIO = 0.90
+
+# Rate limiting defaults
+YAHOO_DEFAULT_RATE_LIMIT = 0.3
+NSE_DEFAULT_RATE_LIMIT = 1.0
+JUGAAD_DEFAULT_RATE_LIMIT = 0.5
