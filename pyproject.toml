@@ -51,6 +51,12 @@ nse = [
     "jugaad-data>=2.0",
     "jugaad-trader>=0.5",
 ]
+historical = [
+    "pdfplumber>=0.10",
+    "xlrd>=2.0",
+    "tqdm>=4.0",
+    "openpyxl>=3.0",
+]
 dev = [
     "pytest>=7.0",
     "pytest-cov",
@@ -60,7 +66,7 @@ dev = [
     "factory-boy",
 ]
 all = [
-    "marketdata[nse,dev]",
+    "marketdata[nse,historical,dev]",
 ]
 
 [project.scripts]

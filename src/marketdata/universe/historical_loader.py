@@ -1,0 +1,363 @@
+"""Download and parse historical NSE index constituent data.
+
+Two data sources:
+1. IndexInclExcl.xls (NSE Archives) — add/remove events, Aug 1998 – Sep 2020.
+2. Monthly weightage ZIPs (niftyindices.com) — snapshots, Apr 2013 – Mar 2022.
+   Contains data for multiple indices (NIFTY50, 100, 200, 500, etc.).
+
+This module is pure Python with no DB dependency — returns plain data structures.
+"""
+
+import calendar
+import io
+import os
+import warnings
+import zipfile
+from dataclasses import dataclass, field
+
+import pandas as pd
+import pdfplumber
+import requests
+from tqdm import tqdm
+
+from marketdata.core.logging import get_logger
+
+warnings.filterwarnings("ignore")
+logger = get_logger("universe.historical_loader")
+
+INCL_EXCL_URL = "https://archives.nseindia.com/content/indices/IndexInclExcl.xls"
+WEIGHTAGE_URL_TEMPLATE = (
+    "https://www.niftyindices.com/Indices_-_Market_Capitalisation_and_Weightage/"
+    "indices_data{month_year}.zip"
+)
+HTTP_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+}
+
+# Map PDF/file keywords to normalized index names
+INDEX_KEYWORDS = {
+    "nifty 500": "NIFTY500",
+    "nifty500": "NIFTY500",
+    "nifty 200": "NIFTY200",
+    "nifty200": "NIFTY200",
+    "nifty 100": "NIFTY100",
+    "nifty100": "NIFTY100",
+    "nifty next 50": "NIFTYNEXT50",
+    "nifty midcap 150": "NIFTYMIDCAP150",
+    "nifty midcap 100": "NIFTYMIDCAP100",
+    "nifty midcap 50": "NIFTYMIDCAP50",
+    "nifty smallcap 250": "NIFTYSMALLCAP250",
+    "nifty smallcap 100": "NIFTYSMALLCAP100",
+    "nifty smallcap 50": "NIFTYSMALLCAP50",
+    "nifty midsmallcap 400": "NIFTYMIDSMALLCAP400",
+    "nifty largemidcap 250": "NIFTYLARGEMIDCAP250",
+    "nifty 50": "NIFTY50",
+    "nifty50": "NIFTY50",
+}
+
+# Sorted by specificity — longer patterns first so "nifty 500" matches before "nifty 50"
+_SORTED_KEYWORDS = sorted(INDEX_KEYWORDS.keys(), key=len, reverse=True)
+
+
+@dataclass
+class HistoricalData:
+    """Parsed historical constituent data from both sources."""
+
+    events: pd.DataFrame  # [security_name, symbol, action, date]
+    monthly_snapshots: dict  # {index_name: {Timestamp: [symbols]}}
+    name_to_symbol: dict  # company name -> NSE symbol
+    unresolved_names: set = field(default_factory=set)
+
+
+def _identify_index(filename: str) -> str | None:
+    """Identify index name from a filename."""
+    fl = filename.lower()
+    for keyword in _SORTED_KEYWORDS:
+        if keyword in fl:
+            return INDEX_KEYWORDS[keyword]
+    return None
+
+
+def _month_keys(start=(2013, 4), end=(2022, 3)) -> list[str]:
+    """Generate URL month keys: 'Apr2013', 'May2013', ..., 'Mar2022'."""
+    keys = []
+    y, m = start
+    while (y, m) <= end:
+        keys.append(f"{calendar.month_abbr[m]}{y}")
+        m += 1
+        if m > 12:
+            m, y = 1, y + 1
+    return keys
+
+
+def _extract_table_columns(table: list[list]) -> dict[str, int]:
+    """Find column indices for Symbol and Security Name in a table header."""
+    if not table or not table[0]:
+        return {}
+    header = [str(h).lower().strip() if h else "" for h in table[0]]
+    cols = {}
+    for i, h in enumerate(header):
+        if "symbol" in h and "security" not in h:
+            cols["symbol"] = i
+        elif "security" in h and "name" in h or h == "company name" or h == "company":
+            cols["security_name"] = i
+    return cols
+
+
+def _parse_pdf_tables(pdf_bytes: bytes) -> list[dict[str, str]]:
+    """Extract (symbol, security_name) pairs from a PDF.
+
+    Returns list of dicts with 'symbol' and/or 'security_name' keys.
+    """
+    rows = []
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        for page in pdf.pages:
+            for table in page.extract_tables():
+                if not table:
+                    continue
+                cols = _extract_table_columns(table)
+                if not cols:
+                    continue
+                for row in table[1:]:
+                    if not row or len(row) <= max(cols.values()):
+                        continue
+                    entry = {}
+                    if "symbol" in cols and row[cols["symbol"]]:
+                        val = str(row[cols["symbol"]]).strip()
+                        if val and val.lower() not in ("symbol", "nan", ""):
+                            entry["symbol"] = val
+                    if "security_name" in cols and row[cols["security_name"]]:
+                        val = str(row[cols["security_name"]]).strip()
+                        if val and val.lower() not in ("security name", "nan", ""):
+                            entry["security_name"] = val
+                    if entry:
+                        rows.append(entry)
+    return rows
+
+
+def _parse_tabular_file(file_bytes: bytes, filename: str) -> list[dict[str, str]]:
+    """Extract (symbol, security_name) pairs from CSV/Excel file."""
+    if filename.lower().endswith(".csv"):
+        df = pd.read_csv(io.BytesIO(file_bytes))
+    else:
+        df = pd.read_excel(io.BytesIO(file_bytes))
+
+    sym_col = None
+    name_col = None
+    for c in df.columns:
+        cl = str(c).lower().strip()
+        if "symbol" in cl and "security" not in cl and sym_col is None:
+            sym_col = c
+        elif ("security" in cl and "name" in cl) or cl in ("company name", "company"):
+            name_col = c
+
+    rows = []
+    for _, row in df.iterrows():
+        entry = {}
+        if sym_col is not None and pd.notna(row.get(sym_col)):
+            val = str(row[sym_col]).strip()
+            if val and val.lower() != "nan":
+                entry["symbol"] = val
+        if name_col is not None and pd.notna(row.get(name_col)):
+            val = str(row[name_col]).strip()
+            if val and val.lower() != "nan":
+                entry["security_name"] = val
+        if entry:
+            rows.append(entry)
+    return rows
+
+
+class HistoricalLoader:
+    """Download and parse historical NSE index constituent data."""
+
+    def __init__(self, cache_dir: str = "nse_data"):
+        self.cache_dir = cache_dir
+        self._incl_excl_path = os.path.join(cache_dir, "IndexInclExcl.xls")
+
+    def load(self) -> HistoricalData:
+        """Download both sources, parse, return structured data."""
+        os.makedirs(self.cache_dir, exist_ok=True)
+
+        logger.info("Loading historical constituent data...")
+
+        # Source 1: events
+        self._download_events_file()
+        events_df = self._parse_events()
+
+        # Source 2: monthly snapshots (also builds name→symbol map)
+        snapshots, name_to_symbol = self._download_and_parse_snapshots()
+
+        # Resolve event security names to symbols
+        events_df["symbol"] = events_df["security_name"].map(name_to_symbol)
+        unresolved = set(
+            events_df.loc[events_df["symbol"].isna(), "security_name"].unique()
+        )
+
+        logger.info(
+            "Loaded %d events, %d indices with snapshots, %d name→symbol mappings, "
+            "%d unresolved names",
+            len(events_df),
+            len(snapshots),
+            len(name_to_symbol),
+            len(unresolved),
+        )
+
+        return HistoricalData(
+            events=events_df,
+            monthly_snapshots=snapshots,
+            name_to_symbol=name_to_symbol,
+            unresolved_names=unresolved,
+        )
+
+    def _download_events_file(self) -> None:
+        """Download IndexInclExcl.xls from NSE archives (if not cached)."""
+        if os.path.exists(self._incl_excl_path):
+            logger.info("Events file cached: %s", self._incl_excl_path)
+            return
+        logger.info("Downloading IndexInclExcl.xls ...")
+        resp = requests.get(INCL_EXCL_URL, headers=HTTP_HEADERS, timeout=30)
+        resp.raise_for_status()
+        with open(self._incl_excl_path, "wb") as f:
+            f.write(resp.content)
+        logger.info("Saved to %s", self._incl_excl_path)
+
+    def _parse_events(self) -> pd.DataFrame:
+        """Parse Nifty 500 add/remove events from IndexInclExcl.xls.
+
+        Returns DataFrame with columns [security_name, action, date].
+        """
+        logger.info("Parsing IndexInclExcl.xls ...")
+        # Real file is .xls (xlrd), but allow .xlsx (openpyxl) for tests
+        engine = "xlrd" if self._incl_excl_path.endswith(".xls") else "openpyxl"
+        xls = pd.ExcelFile(self._incl_excl_path, engine=engine)
+
+        sheet = None
+        for name in xls.sheet_names:
+            if "500" in name:
+                sheet = name
+                break
+        if sheet is None:
+            raise ValueError(f"No Nifty 500 sheet found. Sheets: {xls.sheet_names}")
+
+        df = pd.read_excel(xls, sheet_name=sheet)
+        logger.info("Sheet '%s' — %d rows", sheet, len(df))
+
+        events = []
+        for _, row in df.iterrows():
+            name = str(row["Scrip Name"]).strip()
+            if not name or name == "nan":
+                continue
+
+            desc = str(row["Description"]).lower()
+            if "incl" in desc:
+                action = "add"
+            elif "excl" in desc:
+                action = "remove"
+            else:
+                continue
+
+            date = pd.to_datetime(row["Event Date"], dayfirst=True)
+            events.append({"security_name": name, "action": action, "date": date})
+
+        events_df = pd.DataFrame(events).sort_values("date").reset_index(drop=True)
+        adds = (events_df["action"] == "add").sum()
+        removes = (events_df["action"] == "remove").sum()
+        logger.info(
+            "%d events (%d adds, %d removes), range: %s to %s",
+            len(events_df),
+            adds,
+            removes,
+            events_df["date"].min().date(),
+            events_df["date"].max().date(),
+        )
+        return events_df
+
+    def _download_and_parse_snapshots(
+        self,
+    ) -> tuple[dict[str, dict[pd.Timestamp, list[str]]], dict[str, str]]:
+        """Download monthly ZIPs and extract ALL index constituents.
+
+        Returns:
+            (snapshots, name_to_symbol) where:
+            - snapshots: {index_name: {Timestamp: [symbols]}}
+            - name_to_symbol: {company_name: symbol}
+        """
+        name_to_symbol: dict[str, str] = {}
+        # {index_name: {timestamp: [symbols]}}
+        snapshots: dict[str, dict[pd.Timestamp, list[str]]] = {}
+
+        month_keys = _month_keys()
+        logger.info("Downloading %d monthly weightage ZIPs ...", len(month_keys))
+
+        for mk in tqdm(month_keys, desc="Downloading snapshots"):
+            url = WEIGHTAGE_URL_TEMPLATE.format(month_year=mk)
+            try:
+                resp = requests.get(url, headers=HTTP_HEADERS, timeout=20)
+                if resp.status_code != 200:
+                    continue
+                if "html" in resp.headers.get("Content-Type", ""):
+                    continue
+
+                month_num = list(calendar.month_abbr).index(mk[:3])
+                year_num = int(mk[3:])
+                ts = pd.Timestamp(year_num, month_num, 1)
+
+                self._process_zip(resp.content, ts, snapshots, name_to_symbol)
+
+            except Exception as e:
+                logger.debug("Failed to process %s: %s", mk, e)
+                continue
+
+        logger.info(
+            "Parsed snapshots for %d indices, %d name→symbol mappings",
+            len(snapshots),
+            len(name_to_symbol),
+        )
+        return snapshots, name_to_symbol
+
+    def _process_zip(
+        self,
+        zip_bytes: bytes,
+        ts: pd.Timestamp,
+        snapshots: dict[str, dict[pd.Timestamp, list[str]]],
+        name_to_symbol: dict[str, str],
+    ) -> None:
+        """Process a single ZIP file, extracting ALL indices found inside."""
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+            for fname in zf.namelist():
+                fl = fname.lower()
+                if not (
+                    fl.endswith(".pdf")
+                    or fl.endswith(".csv")
+                    or fl.endswith(".xlsx")
+                    or fl.endswith(".xls")
+                ):
+                    continue
+
+                index_name = _identify_index(fname)
+                if index_name is None:
+                    continue
+
+                file_bytes = zf.read(fname)
+
+                if fl.endswith(".pdf"):
+                    rows = _parse_pdf_tables(file_bytes)
+                else:
+                    rows = _parse_tabular_file(file_bytes, fname)
+
+                if not rows:
+                    continue
+
+                # Build name→symbol map from rows that have both
+                for entry in rows:
+                    if "symbol" in entry and "security_name" in entry:
+                        name_to_symbol[entry["security_name"]] = entry["symbol"]
+
+                # Extract symbol list for this index
+                symbols = sorted(
+                    {entry["symbol"] for entry in rows if "symbol" in entry}
+                )
+
+                if symbols:
+                    snapshots.setdefault(index_name, {})[ts] = symbols

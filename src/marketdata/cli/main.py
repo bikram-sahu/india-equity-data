@@ -191,6 +191,38 @@ def universe_show(index, as_of):
     click.echo()
 
 
+@universe.command("load-historical")
+@click.option("--cache-dir", default="nse_data", help="Directory for cached downloads")
+def universe_load_historical(cache_dir):
+    """Load historical index constituents (1998-2022) from NSE archives."""
+    from marketdata.db import SessionManager, create_db_engine
+    from marketdata.universe.historical_loader import HistoricalLoader
+    from marketdata.universe.historical_store import HistoricalConstituentStore
+
+    click.echo("Loading historical constituent data...")
+
+    loader = HistoricalLoader(cache_dir=cache_dir)
+    data = loader.load()
+
+    click.echo(f"  Events: {len(data.events)}")
+    click.echo(f"  Indices found: {list(data.monthly_snapshots.keys())}")
+    click.echo(f"  Name→symbol mappings: {len(data.name_to_symbol)}")
+    click.echo(f"  Unresolved names: {len(data.unresolved_names)}")
+
+    engine = create_db_engine()
+    sm = SessionManager(engine)
+    store = HistoricalConstituentStore(sm)
+
+    click.echo("\nStoring to database...")
+    summary = store.store_all(data)
+
+    click.echo(f"\nDone.")
+    click.echo(f"  Monthly snapshots stored: {summary['monthly_snapshots_stored']}")
+    click.echo(f"  Daily NIFTY500 snapshots: {summary['daily_nifty500_snapshots_stored']}")
+    click.echo(f"  Indices: {summary['indices']}")
+    click.echo(f"  Unresolved names: {summary['unresolved_names']}")
+
+
 # ── db commands ─────────────────────────────────────────────
 
 
