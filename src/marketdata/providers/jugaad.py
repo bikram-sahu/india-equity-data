@@ -5,7 +5,6 @@ NSE stock prices and index data.
 """
 
 from datetime import datetime
-from typing import List, Optional
 
 import pandas as pd
 
@@ -31,9 +30,9 @@ class JugaadDataProvider(AbstractDataProvider):
 
     def fetch_prices(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         if not symbols:
             logger.warning("No symbols provided to fetch_prices")
@@ -63,7 +62,7 @@ class JugaadDataProvider(AbstractDataProvider):
                 columns=["symbol", "date", "open", "high", "low", "close", "volume"]
             )
 
-        all_data: List[pd.DataFrame] = []
+        all_data: list[pd.DataFrame] = []
         for symbol in symbols:
             try:
                 self._limiter.acquire()
@@ -101,7 +100,7 @@ class JugaadDataProvider(AbstractDataProvider):
         logger.info("Jugaad fetched %d price records", len(result))
         return result
 
-    def fetch_metadata(self, symbols: List[str]) -> pd.DataFrame:
+    def fetch_metadata(self, symbols: list[str]) -> pd.DataFrame:
         """Jugaad library does not provide metadata; return empty DataFrame."""
         if not symbols:
             logger.warning("No symbols provided to fetch_metadata")
@@ -111,9 +110,9 @@ class JugaadDataProvider(AbstractDataProvider):
 
     def fetch_corporate_actions(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Jugaad library does not provide corporate actions; return empty DataFrame."""
         if not symbols:
@@ -124,9 +123,9 @@ class JugaadDataProvider(AbstractDataProvider):
 
     def fetch_dividends(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Jugaad library does not provide dividend data; return empty DataFrame."""
         if not symbols:
@@ -137,9 +136,9 @@ class JugaadDataProvider(AbstractDataProvider):
 
     def fetch_index_prices(
         self,
-        index_names: List[str],
+        index_names: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         if not index_names:
             logger.warning("No index names provided to fetch_index_prices")
@@ -169,7 +168,7 @@ class JugaadDataProvider(AbstractDataProvider):
                 columns=["index_name", "date", "open", "high", "low", "close", "volume"]
             )
 
-        all_data: List[pd.DataFrame] = []
+        all_data: list[pd.DataFrame] = []
         index_map = {
             "NIFTY50": "NIFTY 50",
             "NIFTY100": "NIFTY 100",
@@ -208,7 +207,7 @@ class JugaadDataProvider(AbstractDataProvider):
         logger.info("Jugaad fetched %d index price records", len(result))
         return result
 
-    def fetch_index_constituents(self, index_name: str) -> List[str]:
+    def fetch_index_constituents(self, index_name: str) -> list[str]:
         """Jugaad library does not provide index constituents; return empty list."""
         logger.warning("Jugaad provider does not support fetch_index_constituents")
         return []

@@ -1,7 +1,6 @@
 """Incremental update manager — watermark tracking for efficient fetches."""
 
 from datetime import date, timedelta
-from typing import Optional
 
 import pandas as pd
 
@@ -22,7 +21,7 @@ class IncrementalUpdateManager:
         symbol: str,
         data_type: str,
         provider: str,
-    ) -> Optional[date]:
+    ) -> date | None:
         """Return the last fetched date for this symbol/type/provider, or None."""
         from marketdata.db.models.pipeline import FetchWatermark
 
@@ -43,8 +42,9 @@ class IncrementalUpdateManager:
         record_count: int = 0,
     ):
         """Upsert the watermark for a symbol/type/provider."""
-        from marketdata.db.models.pipeline import FetchWatermark
         from sqlalchemy import func
+
+        from marketdata.db.models.pipeline import FetchWatermark
 
         with self._sm.session_scope() as session:
             wm = (

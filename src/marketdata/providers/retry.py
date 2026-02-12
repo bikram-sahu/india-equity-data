@@ -2,7 +2,6 @@
 
 import functools
 import time
-from typing import Tuple, Type
 
 from marketdata.core.logging import get_logger
 
@@ -14,7 +13,7 @@ def with_retry(
     base_delay: float = 1.0,
     max_delay: float = 60.0,
     backoff_factor: float = 2.0,
-    retryable_exceptions: Tuple[Type[Exception], ...] = (Exception,),
+    retryable_exceptions: tuple[type[Exception], ...] = (Exception,),
 ):
     """Decorator: retry a function with exponential backoff.
 

@@ -5,7 +5,6 @@ lookups so backtests use the correct universe at each date.
 """
 
 from datetime import date
-from typing import Dict, List, Optional
 
 import pandas as pd
 
@@ -27,7 +26,7 @@ class ConstituentManager:
         self,
         index_name: str,
         provider_name: str = "nse",
-    ) -> List[str]:
+    ) -> list[str]:
         """Fetch current constituents from provider and store a snapshot."""
         from marketdata.providers import provider_factory
 
@@ -70,8 +69,8 @@ class ConstituentManager:
     def get_constituents(
         self,
         index_name: str,
-        as_of: Optional[date] = None,
-    ) -> List[str]:
+        as_of: date | None = None,
+    ) -> list[str]:
         """Get PIT constituent list for an index."""
         as_of = as_of or date.today()
         symbols = self._repo.get_constituents_as_of(index_name, as_of)
@@ -85,7 +84,7 @@ class ConstituentManager:
         index_name: str,
         start_date: date,
         end_date: date,
-    ) -> Dict[date, List[str]]:
+    ) -> dict[date, list[str]]:
         """Build a date→constituents mapping for backtesting."""
         return self._repo.get_universe_map(index_name, start_date, end_date)
 

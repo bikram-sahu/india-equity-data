@@ -1,7 +1,6 @@
 """Price repository for raw and clean price data."""
 
 from datetime import date
-from typing import List, Optional, Tuple
 
 import pandas as pd
 
@@ -42,10 +41,10 @@ class PriceRepository(BaseRepository):
 
     def get_raw_prices(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
         end_date: date,
-        provider: Optional[str] = None,
+        provider: str | None = None,
     ) -> pd.DataFrame:
         """Load raw OHLCV data with optional provider filter."""
         sql = (
@@ -81,7 +80,7 @@ class PriceRepository(BaseRepository):
 
     def get_clean_prices(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
         end_date: date,
     ) -> pd.DataFrame:
@@ -92,7 +91,7 @@ class PriceRepository(BaseRepository):
 
     def get_clean_prices_wide(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
         end_date: date,
         column: str = "adj_close",
@@ -123,7 +122,7 @@ class PriceRepository(BaseRepository):
 
     # --- Introspection ---
 
-    def get_available_symbols(self, layer: str = "raw") -> List[str]:
+    def get_available_symbols(self, layer: str = "raw") -> list[str]:
         """List symbols that have data in a given layer."""
         table = "raw_prices" if layer == "raw" else "clean_prices"
         df = self.query_to_dataframe(f"SELECT DISTINCT symbol FROM {table} ORDER BY symbol")
@@ -131,7 +130,7 @@ class PriceRepository(BaseRepository):
 
     def get_date_range(
         self, symbol: str, layer: str = "raw"
-    ) -> Optional[Tuple[date, date]]:
+    ) -> tuple[date, date] | None:
         """Get the date range for a symbol's price data."""
         table = "raw_prices" if layer == "raw" else "clean_prices"
         df = self.query_to_dataframe(
@@ -142,7 +141,7 @@ class PriceRepository(BaseRepository):
             return None
         return (df["min_date"].iloc[0], df["max_date"].iloc[0])
 
-    def get_latest_date(self, symbol: str, layer: str = "raw") -> Optional[date]:
+    def get_latest_date(self, symbol: str, layer: str = "raw") -> date | None:
         """Get the most recent date for a symbol."""
         table = "raw_prices" if layer == "raw" else "clean_prices"
         df = self.query_to_dataframe(

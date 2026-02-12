@@ -6,7 +6,6 @@ Key principles:
 3. Validate OHLC relationships
 """
 
-from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -20,7 +19,7 @@ logger = get_logger("pipeline.cleaner")
 class DataCleaner:
     """Clean and preprocess stock market data."""
 
-    def __init__(self, config: Optional[PipelineConfig] = None):
+    def __init__(self, config: PipelineConfig | None = None):
         cfg = config or PipelineConfig()
         self.outlier_threshold = cfg.outlier_threshold_sigma
         self.max_ffill_days = cfg.max_ffill_days

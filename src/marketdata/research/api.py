@@ -14,24 +14,22 @@ Usage:
 """
 
 from datetime import date
-from typing import Dict, List, Optional, Union
 
-import numpy as np
 import pandas as pd
 
 from marketdata.core.config import MarketDataConfig
 from marketdata.core.logging import get_logger
 from marketdata.db.engine import create_db_engine
-from marketdata.db.session import SessionManager
-from marketdata.db.repositories.price_repo import PriceRepository
-from marketdata.db.repositories.fundamental_repo import FundamentalRepository
-from marketdata.db.repositories.metadata_repo import MetadataRepository
-from marketdata.db.repositories.index_repo import IndexRepository
 from marketdata.db.repositories.corporate_action_repo import CorporateActionRepository
 from marketdata.db.repositories.derived_repo import DerivedDataRepository
-from marketdata.universe.constituent_manager import ConstituentManager
+from marketdata.db.repositories.fundamental_repo import FundamentalRepository
+from marketdata.db.repositories.index_repo import IndexRepository
+from marketdata.db.repositories.metadata_repo import MetadataRepository
+from marketdata.db.repositories.price_repo import PriceRepository
+from marketdata.db.session import SessionManager
 from marketdata.quality.checker import DataQualityChecker
 from marketdata.quality.reporter import QualityReportGenerator
+from marketdata.universe.constituent_manager import ConstituentManager
 
 logger = get_logger("research.api")
 
@@ -39,7 +37,7 @@ logger = get_logger("research.api")
 class MarketData:
     """Primary user-facing API for market data research."""
 
-    def __init__(self, config: Optional[MarketDataConfig] = None):
+    def __init__(self, config: MarketDataConfig | None = None):
         self.config = config or MarketDataConfig()
         engine = create_db_engine(self.config.database)
         self._sm = SessionManager(engine)
@@ -57,9 +55,9 @@ class MarketData:
 
     def update(
         self,
-        universe: Union[str, List[str]],
+        universe: str | list[str],
         start: str = "2020-01-01",
-        end: Optional[str] = None,
+        end: str | None = None,
         provider: str = "yahoo",
         skip_fundamentals: bool = False,
     ):
@@ -72,8 +70,8 @@ class MarketData:
             provider: Provider name ('yahoo', 'nse', 'jugaad', 'composite').
             skip_fundamentals: Skip fundamental data fetching.
         """
-        from marketdata.providers import provider_factory
         from marketdata.pipeline.orchestrator import DataPipelineOrchestrator
+        from marketdata.providers import provider_factory
 
         symbols = self._resolve_universe(universe)
         prov = provider_factory(provider)
@@ -84,9 +82,9 @@ class MarketData:
 
     def prices(
         self,
-        universe: Union[str, List[str]],
+        universe: str | list[str],
         start: str,
-        end: Optional[str] = None,
+        end: str | None = None,
         wide: bool = True,
     ) -> pd.DataFrame:
         """Get clean price data.
@@ -110,9 +108,9 @@ class MarketData:
 
     def returns(
         self,
-        universe: Union[str, List[str]],
+        universe: str | list[str],
         start: str,
-        end: Optional[str] = None,
+        end: str | None = None,
         freq: str = "daily",
     ) -> pd.DataFrame:
         """Get return data.
@@ -139,8 +137,8 @@ class MarketData:
 
     def fundamentals(
         self,
-        universe: Union[str, List[str]],
-        as_of: Optional[str] = None,
+        universe: str | list[str],
+        as_of: str | None = None,
     ) -> pd.DataFrame:
         """Get point-in-time fundamental data.
 
@@ -160,8 +158,8 @@ class MarketData:
     def universe(
         self,
         index_name: str,
-        as_of: Optional[str] = None,
-    ) -> List[str]:
+        as_of: str | None = None,
+    ) -> list[str]:
         """Get PIT index constituents.
 
         Args:
@@ -179,7 +177,7 @@ class MarketData:
         index_name: str,
         start: str,
         end: str,
-    ) -> Dict[date, List[str]]:
+    ) -> dict[date, list[str]]:
         """Get date→constituents mapping for backtesting.
 
         Returns:
@@ -195,7 +193,7 @@ class MarketData:
         self,
         symbol: str,
         start: str,
-        end: Optional[str] = None,
+        end: str | None = None,
     ) -> pd.DataFrame:
         """Get corporate actions for a symbol."""
         s = self._parse_date(start)
@@ -206,7 +204,7 @@ class MarketData:
         self,
         symbol: str,
         start: str,
-        end: Optional[str] = None,
+        end: str | None = None,
     ) -> pd.DataFrame:
         """Get dividends for a symbol."""
         s = self._parse_date(start)
@@ -217,8 +215,8 @@ class MarketData:
 
     def factors(
         self,
-        universe: Union[str, List[str]],
-        as_of: Optional[str] = None,
+        universe: str | list[str],
+        as_of: str | None = None,
     ) -> pd.DataFrame:
         """Get latest factor scores."""
         symbols = self._resolve_universe(universe)
@@ -229,7 +227,7 @@ class MarketData:
 
     def metadata(
         self,
-        symbols: Optional[List[str]] = None,
+        symbols: list[str] | None = None,
     ) -> pd.DataFrame:
         """Get stock metadata."""
         if symbols:
@@ -240,9 +238,9 @@ class MarketData:
 
     def quality_report(
         self,
-        universe: Union[str, List[str], None] = None,
+        universe: str | list[str] | None = None,
         start: str = "2020-01-01",
-    ) -> Dict:
+    ) -> dict:
         """Generate a data quality report."""
         if universe is None:
             symbols = self._price_repo.get_available_symbols(layer="clean")
@@ -255,8 +253,8 @@ class MarketData:
 
     def status(
         self,
-        universe: Union[str, List[str], None] = None,
-    ) -> Dict:
+        universe: str | list[str] | None = None,
+    ) -> dict:
         """Get quick status summary."""
         if universe is None:
             symbols = self._price_repo.get_available_symbols(layer="clean")
@@ -281,7 +279,7 @@ class MarketData:
 
     # ── helpers ─────────────────────────────────────────────────
 
-    def _resolve_universe(self, universe: Union[str, List[str]]) -> List[str]:
+    def _resolve_universe(self, universe: str | list[str]) -> list[str]:
         """Resolve a universe spec to a list of symbols."""
         if isinstance(universe, list):
             return universe
@@ -289,7 +287,7 @@ class MarketData:
         return self._constituent_mgr.get_constituents(universe)
 
     @staticmethod
-    def _parse_date(d: Optional[str]) -> date:
+    def _parse_date(d: str | None) -> date:
         if d is None:
             return date.today()
         return pd.Timestamp(d).date()

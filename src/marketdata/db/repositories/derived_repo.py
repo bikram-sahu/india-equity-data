@@ -1,7 +1,6 @@
 """Derived data repository (factor scores)."""
 
 from datetime import date
-from typing import List, Optional
 
 import pandas as pd
 
@@ -24,7 +23,7 @@ class DerivedDataRepository(BaseRepository):
 
     def get_factor_scores(
         self,
-        symbols: List[str],
+        symbols: list[str],
         as_of_date: date,
     ) -> pd.DataFrame:
         """Get most recent factor scores for symbols on or before a date."""
@@ -41,10 +40,10 @@ class DerivedDataRepository(BaseRepository):
 
     def get_factor_history(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
         end_date: date,
-        factor_name: Optional[str] = None,
+        factor_name: str | None = None,
     ) -> pd.DataFrame:
         """Get factor score history for symbols in a date range."""
         if factor_name:

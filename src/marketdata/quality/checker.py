@@ -1,14 +1,14 @@
 """Data quality checker — staleness, completeness, gaps, outliers."""
 
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import pandas as pd
 
 from marketdata.core.constants import (
-    STALENESS_WARNING_DAYS,
-    STALENESS_ERROR_DAYS,
     MIN_COMPLETENESS_RATIO,
+    STALENESS_ERROR_DAYS,
+    STALENESS_WARNING_DAYS,
 )
 from marketdata.core.logging import get_logger
 from marketdata.core.types import QualityStatus
@@ -27,11 +27,11 @@ class DataQualityChecker:
 
     def check_staleness(
         self,
-        symbols: List[str],
+        symbols: list[str],
         layer: str = "clean",
     ) -> pd.DataFrame:
         """Check how stale each symbol's data is."""
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         today = date.today()
 
         for symbol in symbols:
@@ -68,15 +68,15 @@ class DataQualityChecker:
 
     def check_completeness(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
-        end_date: Optional[date] = None,
+        end_date: date | None = None,
         layer: str = "clean",
     ) -> pd.DataFrame:
         """Check data completeness (ratio of actual vs expected trading days)."""
         end_date = end_date or date.today()
         expected_days = len(pd.bdate_range(start_date, end_date))
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
 
         for symbol in symbols:
             prices = self._price_repo.get_clean_prices([symbol], start_date, end_date) if layer == "clean" else self._price_repo.get_raw_prices([symbol], start_date, end_date)
@@ -97,13 +97,13 @@ class DataQualityChecker:
 
     def check_gaps(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
-        end_date: Optional[date] = None,
+        end_date: date | None = None,
     ) -> pd.DataFrame:
         """Detect gaps in price data (missing trading days)."""
         end_date = end_date or date.today()
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
 
         for symbol in symbols:
             prices = self._price_repo.get_clean_prices([symbol], start_date, end_date)
@@ -118,7 +118,7 @@ class DataQualityChecker:
                 continue
 
             # Group consecutive missing dates into gap ranges
-            gaps: List[tuple] = []
+            gaps: list[tuple] = []
             gap_start = missing[0]
             prev = missing[0]
             for d in missing[1:]:
@@ -148,9 +148,9 @@ class DataQualityChecker:
 
     def check_outliers(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
-        end_date: Optional[date] = None,
+        end_date: date | None = None,
     ) -> pd.DataFrame:
         """Return flagged outliers from clean prices."""
         end_date = end_date or date.today()
@@ -169,10 +169,10 @@ class DataQualityChecker:
 
     def run_all_checks(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
-        end_date: Optional[date] = None,
-    ) -> Dict[str, pd.DataFrame]:
+        end_date: date | None = None,
+    ) -> dict[str, pd.DataFrame]:
         """Run all quality checks and return results."""
         return {
             "staleness": self.check_staleness(symbols),

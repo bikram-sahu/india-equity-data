@@ -3,10 +3,9 @@
 NSE index tickers, reporting lag defaults, and exchange-specific values.
 """
 
-from typing import Dict, List
 
 # NSE index name -> Yahoo Finance ticker mapping
-NSE_INDEX_TICKERS: Dict[str, str] = {
+NSE_INDEX_TICKERS: dict[str, str] = {
     "NIFTY50": "^NSEI",
     "NIFTY200": "^CNX200",
     "NIFTY500": "^CRSLDX",
@@ -18,7 +17,7 @@ NSE_INDEX_TICKERS: Dict[str, str] = {
 }
 
 # Default NIFTY 50 constituents (static fallback)
-NIFTY50_FALLBACK: List[str] = [
+NIFTY50_FALLBACK: list[str] = [
     "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK",
     "HINDUNILVR", "ITC", "SBIN", "BHARTIARTL", "KOTAKBANK",
     "LT", "AXISBANK", "BAJFINANCE", "ASIANPAINT", "MARUTI",

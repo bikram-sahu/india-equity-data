@@ -1,7 +1,7 @@
 """Tests for Yahoo Finance provider (mocked)."""
 
-from unittest.mock import MagicMock, patch
 import sys
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest

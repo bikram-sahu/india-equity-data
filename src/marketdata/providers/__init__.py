@@ -14,10 +14,10 @@ def _register_defaults():
     """Lazily register built-in providers to avoid import-time side effects."""
     if _PROVIDER_REGISTRY:
         return
-    from marketdata.providers.yahoo import YahooFinanceProvider
-    from marketdata.providers.nse import NSEDirectProvider
-    from marketdata.providers.jugaad import JugaadDataProvider
     from marketdata.providers.composite import CompositeProvider
+    from marketdata.providers.jugaad import JugaadDataProvider
+    from marketdata.providers.nse import NSEDirectProvider
+    from marketdata.providers.yahoo import YahooFinanceProvider
 
     _PROVIDER_REGISTRY["yahoo"] = YahooFinanceProvider
     _PROVIDER_REGISTRY["nse"] = NSEDirectProvider

@@ -1,7 +1,6 @@
 """Abstract base class for data providers."""
 
 from abc import ABC, abstractmethod
-from typing import List, Optional
 
 import pandas as pd
 
@@ -20,9 +19,9 @@ class AbstractDataProvider(ABC):
     @abstractmethod
     def fetch_prices(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Fetch OHLCV price data.
 
@@ -32,7 +31,7 @@ class AbstractDataProvider(ABC):
         ...
 
     @abstractmethod
-    def fetch_metadata(self, symbols: List[str]) -> pd.DataFrame:
+    def fetch_metadata(self, symbols: list[str]) -> pd.DataFrame:
         """Fetch stock metadata.
 
         Returns DataFrame with columns:
@@ -43,9 +42,9 @@ class AbstractDataProvider(ABC):
     @abstractmethod
     def fetch_corporate_actions(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Fetch corporate actions (splits, bonuses, rights).
 
@@ -57,9 +56,9 @@ class AbstractDataProvider(ABC):
     @abstractmethod
     def fetch_dividends(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Fetch dividend records.
 
@@ -70,8 +69,8 @@ class AbstractDataProvider(ABC):
 
     def fetch_fundamentals(
         self,
-        symbols: List[str],
-        period_type: Optional[str] = None,
+        symbols: list[str],
+        period_type: str | None = None,
     ) -> pd.DataFrame:
         """Fetch fundamental data. Optional — not all providers support this.
 
@@ -82,9 +81,9 @@ class AbstractDataProvider(ABC):
 
     def fetch_index_prices(
         self,
-        index_names: List[str],
+        index_names: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Fetch index OHLCV data. Optional.
 
@@ -93,6 +92,6 @@ class AbstractDataProvider(ABC):
         """
         return pd.DataFrame()
 
-    def fetch_index_constituents(self, index_name: str) -> List[str]:
+    def fetch_index_constituents(self, index_name: str) -> list[str]:
         """Fetch current index constituents. Optional."""
         return []

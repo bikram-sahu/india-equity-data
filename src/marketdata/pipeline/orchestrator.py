@@ -1,19 +1,18 @@
 """Pipeline orchestrator — fetch → clean → adjust → store → derive."""
 
-from typing import List, Optional
 
 import pandas as pd
 
 from marketdata.core.config import MarketDataConfig
 from marketdata.core.logging import get_logger
 from marketdata.db.engine import create_db_engine
-from marketdata.db.session import SessionManager
-from marketdata.db.repositories.price_repo import PriceRepository
-from marketdata.db.repositories.fundamental_repo import FundamentalRepository
 from marketdata.db.repositories.corporate_action_repo import CorporateActionRepository
 from marketdata.db.repositories.derived_repo import DerivedDataRepository
-from marketdata.pipeline.cleaner import DataCleaner
+from marketdata.db.repositories.fundamental_repo import FundamentalRepository
+from marketdata.db.repositories.price_repo import PriceRepository
+from marketdata.db.session import SessionManager
 from marketdata.pipeline.adjuster import PriceAdjuster
+from marketdata.pipeline.cleaner import DataCleaner
 from marketdata.pipeline.deriver import DerivedDataBuilder
 from marketdata.pipeline.incremental import IncrementalUpdateManager
 from marketdata.providers.base import AbstractDataProvider
@@ -27,7 +26,7 @@ class DataPipelineOrchestrator:
     def __init__(
         self,
         provider: AbstractDataProvider,
-        config: Optional[MarketDataConfig] = None,
+        config: MarketDataConfig | None = None,
     ):
         self.config = config or MarketDataConfig()
         self.provider = provider
@@ -46,9 +45,9 @@ class DataPipelineOrchestrator:
 
     def run(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
         skip_fundamentals: bool = False,
         skip_derived: bool = False,
     ):
@@ -78,7 +77,7 @@ class DataPipelineOrchestrator:
     # ── step implementations ────────────────────────────────────
 
     def _fetch_prices(
-        self, symbols: List[str], start_date: str, end_date: Optional[str]
+        self, symbols: list[str], start_date: str, end_date: str | None
     ) -> pd.DataFrame:
         logger.info("Fetching prices for %d symbols", len(symbols))
         try:
@@ -93,7 +92,7 @@ class DataPipelineOrchestrator:
             return pd.DataFrame()
 
     def _fetch_corporate_actions(
-        self, symbols: List[str], start_date: str, end_date: Optional[str]
+        self, symbols: list[str], start_date: str, end_date: str | None
     ) -> pd.DataFrame:
         logger.info("Fetching corporate actions")
         try:
@@ -123,7 +122,7 @@ class DataPipelineOrchestrator:
         self._price_repo.save_clean_prices(clean)
         logger.info("Stored %d clean price records", len(clean))
 
-    def _fetch_fundamentals(self, symbols: List[str]):
+    def _fetch_fundamentals(self, symbols: list[str]):
         logger.info("Fetching fundamentals for %d symbols", len(symbols))
         try:
             df = self.provider.fetch_fundamentals(symbols)
@@ -172,7 +171,7 @@ class DataPipelineOrchestrator:
         return df[keep]
 
     def _compute_derived(
-        self, symbols: List[str], start_date: str, end_date: Optional[str]
+        self, symbols: list[str], start_date: str, end_date: str | None
     ):
         logger.info("Computing derived data")
         try:
@@ -198,7 +197,7 @@ class DataPipelineOrchestrator:
 
     # ── rebuild operations ──────────────────────────────────────
 
-    def rebuild_clean(self, symbols: List[str], start_date: str, end_date: Optional[str] = None):
+    def rebuild_clean(self, symbols: list[str], start_date: str, end_date: str | None = None):
         """Rebuild clean prices from raw data."""
         from datetime import date as date_type
 
@@ -212,7 +211,7 @@ class DataPipelineOrchestrator:
         corp = self._corp_repo.get_corporate_actions(symbols, s, e)
         self._clean_and_store(raw, corp)
 
-    def rebuild_derived(self, symbols: List[str], start_date: str, end_date: Optional[str] = None):
+    def rebuild_derived(self, symbols: list[str], start_date: str, end_date: str | None = None):
         """Rebuild derived data from clean prices."""
         logger.info("Rebuilding derived data")
         self._compute_derived(symbols, start_date, end_date)

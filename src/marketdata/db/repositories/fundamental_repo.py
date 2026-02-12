@@ -1,7 +1,6 @@
 """Fundamental data repository with point-in-time query support."""
 
 from datetime import date
-from typing import List, Optional
 
 import pandas as pd
 
@@ -47,10 +46,10 @@ class FundamentalRepository(BaseRepository):
 
     def get_raw_fundamentals(
         self,
-        symbols: List[str],
-        start_date: Optional[date] = None,
-        end_date: Optional[date] = None,
-        period_type: Optional[str] = None,
+        symbols: list[str],
+        start_date: date | None = None,
+        end_date: date | None = None,
+        period_type: str | None = None,
     ) -> pd.DataFrame:
         """Load raw fundamentals with optional filters."""
         sql = "SELECT * FROM raw_fundamentals WHERE symbol = ANY(:symbols) "
@@ -85,9 +84,9 @@ class FundamentalRepository(BaseRepository):
 
     def get_pit_fundamentals(
         self,
-        symbols: List[str],
+        symbols: list[str],
         as_of_date: date,
-        period_type: Optional[str] = None,
+        period_type: str | None = None,
     ) -> pd.DataFrame:
         """Point-in-time query: returns most recent available fundamental for each symbol.
 
@@ -128,8 +127,8 @@ class FundamentalRepository(BaseRepository):
     def get_fundamental_as_of_timeline(
         self,
         symbol: str,
-        dates: List[date],
-        period_type: Optional[str] = None,
+        dates: list[date],
+        period_type: str | None = None,
     ) -> pd.DataFrame:
         """Get PIT fundamentals for a symbol at multiple dates.
 
