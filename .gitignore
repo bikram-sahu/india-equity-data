@@ -43,4 +43,5 @@ Thumbs.db
 
 # Data
 data/
+nse_data/
 *.parquet
