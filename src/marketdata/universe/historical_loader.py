@@ -11,6 +11,7 @@ This module is pure Python with no DB dependency — returns plain data structur
 import calendar
 import io
 import os
+import re
 import warnings
 import zipfile
 from dataclasses import dataclass, field
@@ -52,6 +53,14 @@ INCL_EXCL_URL = "https://archives.nseindia.com/content/indices/IndexInclExcl.xls
 WEIGHTAGE_URL_TEMPLATE = (
     "https://www.niftyindices.com/Indices_-_Market_Capitalisation_and_Weightage/"
     "indices_data{month_year}.zip"
+)
+EQUITY_LIST_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
+DELISTED_URL = (
+    "https://nsearchives.nseindia.com/web/sites/default/files/inline-files/"
+    "List%20of%20delisted%20Companies.xlsx"
+)
+NIFTY500_CURRENT_URL = (
+    "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"
 )
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -100,6 +109,30 @@ def _identify_index(filename: str) -> str | None:
         if keyword in fl:
             return INDEX_KEYWORDS[keyword]
     return None
+
+
+def _normalize_name(name: str) -> str:
+    """Normalize a company name for matching.
+
+    Strips common suffixes, parenthetical annotations, and extra whitespace.
+    """
+    s = name.strip().lower()
+    # Remove parenthetical suffixes: (Old), (Erstwhile), (New), (Formerly ...), (Merged)
+    s = re.sub(
+        r"\s*\((?:old|erstwhile|new|formerly[^)]*|merged)\)",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Remove trailing annotations like -Delisted, -Suspended, -Merged
+    s = re.sub(r"\s*-\s*(?:delisted|suspended|merged)\s*$", "", s, flags=re.IGNORECASE)
+    # Remove corporate suffixes at end of string
+    for suffix in ["limited", "ltd.", "ltd", "pvt.", "pvt", "inc.", "inc", "corp.", "corp"]:
+        if s.endswith(suffix):
+            s = s[: -len(suffix)]
+    # Collapse whitespace, strip punctuation edges
+    s = re.sub(r"\s+", " ", s).strip().rstrip(".")
+    return s
 
 
 def _month_keys(start=(2013, 4), end=(2022, 3)) -> list[str]:
@@ -209,11 +242,28 @@ class HistoricalLoader:
         self._download_events_file()
         events_df = self._parse_events()
 
-        # Source 2: monthly snapshots (also builds name→symbol map)
+        # Source 2: monthly snapshots (also builds initial name→symbol map)
         snapshots, name_to_symbol = self._download_and_parse_snapshots()
 
-        # Resolve event security names to symbols
+        # Initial resolution pass
         events_df["symbol"] = events_df["security_name"].map(name_to_symbol)
+        initial_unresolved = set(
+            events_df.loc[events_df["symbol"].isna(), "security_name"].unique()
+        )
+
+        logger.info(
+            "Initial resolution: %d mappings, %d unresolved",
+            len(name_to_symbol),
+            len(initial_unresolved),
+        )
+
+        # Enhanced resolution: additional sources + normalization + fuzzy
+        if initial_unresolved:
+            name_to_symbol = self._build_comprehensive_name_map(
+                name_to_symbol, initial_unresolved
+            )
+            events_df["symbol"] = events_df["security_name"].map(name_to_symbol)
+
         unresolved = set(
             events_df.loc[events_df["symbol"].isna(), "security_name"].unique()
         )
@@ -386,3 +436,215 @@ class HistoricalLoader:
 
                 if symbols:
                     snapshots.setdefault(index_name, {})[ts] = symbols
+
+    # ── Enhanced name resolution ────────────────────────────────
+
+    def _download_equity_list(self) -> dict[str, str]:
+        """Download NSE EQUITY_L.csv — currently listed companies."""
+        cache_path = os.path.join(self.cache_dir, "EQUITY_L.csv")
+        if os.path.exists(cache_path):
+            content = open(cache_path, "rb").read()
+        else:
+            logger.info("Downloading EQUITY_L.csv ...")
+            resp = requests.get(EQUITY_LIST_URL, headers=HTTP_HEADERS, timeout=30)
+            resp.raise_for_status()
+            content = resp.content
+            with open(cache_path, "wb") as f:
+                f.write(content)
+
+        df = pd.read_csv(io.BytesIO(content))
+        mapping: dict[str, str] = {}
+        sym_col = next((c for c in df.columns if "SYMBOL" in c.upper()), None)
+        name_col = next(
+            (c for c in df.columns if "NAME" in c.upper() and "COMPANY" in c.upper()),
+            None,
+        )
+        if sym_col and name_col:
+            for _, row in df.iterrows():
+                if pd.notna(row[sym_col]) and pd.notna(row[name_col]):
+                    mapping[str(row[name_col]).strip()] = str(row[sym_col]).strip()
+        logger.info("EQUITY_L.csv: %d name→symbol pairs", len(mapping))
+        return mapping
+
+    def _download_delisted_companies(self) -> dict[str, str]:
+        """Download NSE delisted companies list."""
+        cache_path = os.path.join(self.cache_dir, "delisted_companies.xlsx")
+        if os.path.exists(cache_path):
+            content = open(cache_path, "rb").read()
+        else:
+            logger.info("Downloading delisted companies list ...")
+            resp = requests.get(DELISTED_URL, headers=HTTP_HEADERS, timeout=30)
+            resp.raise_for_status()
+            content = resp.content
+            with open(cache_path, "wb") as f:
+                f.write(content)
+
+        df = pd.read_excel(io.BytesIO(content))
+        mapping: dict[str, str] = {}
+        sym_col = next((c for c in df.columns if "symbol" in c.lower()), None)
+        name_col = next(
+            (c for c in df.columns if "name" in c.lower() and "company" in c.lower()),
+            None,
+        )
+        if not name_col:
+            name_col = next((c for c in df.columns if "name" in c.lower()), None)
+        if sym_col and name_col:
+            for _, row in df.iterrows():
+                if pd.notna(row[sym_col]) and pd.notna(row[name_col]):
+                    mapping[str(row[name_col]).strip()] = str(row[sym_col]).strip()
+        logger.info("Delisted companies: %d name→symbol pairs", len(mapping))
+        return mapping
+
+    def _download_nifty500_current(self) -> dict[str, str]:
+        """Download current NIFTY500 constituents from niftyindices.com."""
+        cache_path = os.path.join(self.cache_dir, "nifty500_current.csv")
+        if os.path.exists(cache_path):
+            content = open(cache_path, "rb").read()
+        else:
+            logger.info("Downloading current NIFTY500 constituents ...")
+            resp = requests.get(NIFTY500_CURRENT_URL, headers=HTTP_HEADERS, timeout=30)
+            resp.raise_for_status()
+            content = resp.content
+            with open(cache_path, "wb") as f:
+                f.write(content)
+
+        df = pd.read_csv(io.BytesIO(content))
+        mapping: dict[str, str] = {}
+        sym_col = next((c for c in df.columns if "symbol" in c.lower()), None)
+        name_col = next(
+            (c for c in df.columns if "company" in c.lower() and "name" in c.lower()),
+            None,
+        )
+        if sym_col and name_col:
+            for _, row in df.iterrows():
+                if pd.notna(row[sym_col]) and pd.notna(row[name_col]):
+                    mapping[str(row[name_col]).strip()] = str(row[sym_col]).strip()
+        logger.info("NIFTY500 current: %d name→symbol pairs", len(mapping))
+        return mapping
+
+    def _build_comprehensive_name_map(
+        self,
+        base_map: dict[str, str],
+        unresolved_names: set[str],
+    ) -> dict[str, str]:
+        """Enhance name→symbol map using additional sources and fuzzy matching.
+
+        Three resolution passes:
+        1. Exact match from additional NSE data sources.
+        2. Normalized exact match (strip suffixes, case-fold).
+        3. Fuzzy match via rapidfuzz (score >= 90).
+        """
+        enhanced = dict(base_map)
+        remaining = set(unresolved_names)
+
+        # --- Pass 1: Additional data sources (exact match) ---
+        additional_sources: dict[str, str] = {}
+        for fetch_fn, label in [
+            (self._download_equity_list, "EQUITY_L"),
+            (self._download_delisted_companies, "delisted"),
+            (self._download_nifty500_current, "nifty500_current"),
+        ]:
+            try:
+                source_map = fetch_fn()
+                additional_sources.update(source_map)
+            except Exception as e:
+                logger.warning("Failed to fetch %s: %s", label, e)
+
+        for name in list(remaining):
+            if name in additional_sources:
+                enhanced[name] = additional_sources[name]
+                remaining.discard(name)
+
+        logger.info(
+            "After additional sources (exact): %d resolved, %d remaining",
+            len(unresolved_names) - len(remaining),
+            len(remaining),
+        )
+
+        # --- Pass 2: Normalized exact match ---
+        norm_lookup: dict[str, str] = {}  # normalized_name -> symbol
+        all_reference = {**additional_sources, **enhanced}
+        for ref_name, symbol in all_reference.items():
+            norm = _normalize_name(ref_name)
+            if norm and norm not in norm_lookup:
+                norm_lookup[norm] = symbol
+
+        resolved_by_norm = 0
+        for name in list(remaining):
+            norm = _normalize_name(name)
+            if norm in norm_lookup:
+                enhanced[name] = norm_lookup[norm]
+                remaining.discard(name)
+                resolved_by_norm += 1
+
+        logger.info(
+            "After normalization: %d resolved, %d remaining",
+            resolved_by_norm,
+            len(remaining),
+        )
+
+        # --- Pass 3: Fuzzy matching ---
+        if remaining:
+            enhanced, remaining = self._fuzzy_resolve(enhanced, remaining, norm_lookup)
+
+        logger.info(
+            "Final: %d total mappings, %d still unresolved",
+            len(enhanced),
+            len(remaining),
+        )
+        return enhanced
+
+    def _fuzzy_resolve(
+        self,
+        enhanced: dict[str, str],
+        remaining: set[str],
+        norm_lookup: dict[str, str],
+        threshold: int = 90,
+    ) -> tuple[dict[str, str], set[str]]:
+        """Resolve remaining names via fuzzy matching against normalized reference."""
+        try:
+            from rapidfuzz import fuzz, process
+        except ImportError:
+            logger.warning(
+                "rapidfuzz not installed — skipping fuzzy matching. "
+                "Install with: pip install marketdata[historical]"
+            )
+            return enhanced, remaining
+
+        ref_names = list(norm_lookup.keys())
+        resolved_count = 0
+        still_unresolved: set[str] = set()
+
+        for name in remaining:
+            norm = _normalize_name(name)
+            if not norm:
+                still_unresolved.add(name)
+                continue
+
+            result = process.extractOne(
+                norm,
+                ref_names,
+                scorer=fuzz.token_sort_ratio,
+                score_cutoff=threshold,
+            )
+            if result is not None:
+                match_name, score, _ = result
+                enhanced[name] = norm_lookup[match_name]
+                resolved_count += 1
+                logger.debug(
+                    "Fuzzy: '%s' -> '%s' (symbol=%s, score=%d)",
+                    name,
+                    match_name,
+                    norm_lookup[match_name],
+                    score,
+                )
+            else:
+                still_unresolved.add(name)
+
+        logger.info(
+            "Fuzzy matching: %d resolved (threshold=%d), %d still unresolved",
+            resolved_count,
+            threshold,
+            len(still_unresolved),
+        )
+        return enhanced, still_unresolved

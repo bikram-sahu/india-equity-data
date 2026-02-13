@@ -1,5 +1,6 @@
 """Index price and constituent snapshot repository."""
 
+import json
 from datetime import date
 
 import pandas as pd
@@ -65,9 +66,9 @@ class IndexRepository(BaseRepository):
             "index_name": index_name,
             "effective_date": effective_date,
             "source": source,
-            "symbols": symbols,
-            "additions": additions,
-            "deletions": deletions,
+            "symbols": json.dumps(symbols),
+            "additions": json.dumps(additions) if additions is not None else None,
+            "deletions": json.dumps(deletions) if deletions is not None else None,
         }])
         return self.upsert_dataframe(
             df,

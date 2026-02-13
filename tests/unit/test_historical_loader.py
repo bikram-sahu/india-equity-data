@@ -5,11 +5,14 @@ import zipfile
 
 import pandas as pd
 
+from unittest.mock import patch
+
 from marketdata.universe.historical_loader import (
     HistoricalLoader,
     _extract_table_columns,
     _identify_index,
     _month_keys,
+    _normalize_name,
     _parse_tabular_file,
 )
 
@@ -196,3 +199,134 @@ class TestMultiIndexExtraction:
         assert len(snapshots["NIFTY50"][ts]) == 2
         assert len(snapshots["NIFTY500"][ts]) == 3
         assert "RELIANCE" in name_to_symbol.values()
+
+
+# ── Name normalization tests ────────────────────────────────
+
+
+class TestNormalizeName:
+    def test_strips_ltd_dot(self):
+        assert _normalize_name("Reliance Industries Ltd.") == "reliance industries"
+
+    def test_strips_limited(self):
+        assert _normalize_name("Infosys Limited") == "infosys"
+
+    def test_strips_old_suffix(self):
+        assert _normalize_name("Tata Motors (Old)") == "tata motors"
+
+    def test_strips_delisted(self):
+        assert _normalize_name("XYZ Corp-Delisted") == "xyz"
+
+    def test_strips_erstwhile(self):
+        assert _normalize_name("ABC Ltd. (Erstwhile)") == "abc"
+
+    def test_preserves_meaningful_content(self):
+        assert _normalize_name("HDFC Bank") == "hdfc bank"
+
+    def test_collapses_whitespace(self):
+        assert _normalize_name("  Reliance   Industries  ") == "reliance industries"
+
+    def test_empty_string(self):
+        assert _normalize_name("") == ""
+
+    def test_just_suffix(self):
+        assert _normalize_name("Ltd.") == ""
+
+
+# ── Comprehensive name map tests ────────────────────────────
+
+
+class TestComprehensiveNameMap:
+    def test_exact_match_from_additional_source(self):
+        loader = HistoricalLoader()
+        base_map = {"Known Company Ltd.": "KNOWN"}
+        unresolved = {"New Company Ltd."}
+
+        with (
+            patch.object(
+                loader, "_download_equity_list",
+                return_value={"New Company Ltd.": "NEWCO"},
+            ),
+            patch.object(loader, "_download_delisted_companies", return_value={}),
+            patch.object(loader, "_download_nifty500_current", return_value={}),
+        ):
+            result = loader._build_comprehensive_name_map(base_map, unresolved)
+
+        assert result["New Company Ltd."] == "NEWCO"
+        assert result["Known Company Ltd."] == "KNOWN"
+
+    def test_normalized_match(self):
+        loader = HistoricalLoader()
+        base_map = {"Reliance Industries Limited": "RELIANCE"}
+        unresolved = {"Reliance Industries Ltd."}
+
+        with (
+            patch.object(loader, "_download_equity_list", return_value={}),
+            patch.object(loader, "_download_delisted_companies", return_value={}),
+            patch.object(loader, "_download_nifty500_current", return_value={}),
+        ):
+            result = loader._build_comprehensive_name_map(base_map, unresolved)
+
+        assert result["Reliance Industries Ltd."] == "RELIANCE"
+
+    def test_failed_source_does_not_crash(self):
+        loader = HistoricalLoader()
+        base_map = {"A": "SYM_A"}
+        unresolved = {"B"}
+
+        with (
+            patch.object(
+                loader, "_download_equity_list",
+                side_effect=Exception("Network error"),
+            ),
+            patch.object(loader, "_download_delisted_companies", return_value={}),
+            patch.object(loader, "_download_nifty500_current", return_value={}),
+        ):
+            result = loader._build_comprehensive_name_map(base_map, unresolved)
+
+        assert "B" not in result
+        assert result["A"] == "SYM_A"
+
+
+# ── Fuzzy resolve tests ─────────────────────────────────────
+
+
+class TestFuzzyResolve:
+    def test_fuzzy_match_above_threshold(self):
+        loader = HistoricalLoader()
+        enhanced: dict = {}
+        remaining = {"reliance industrie"}
+        norm_lookup = {"reliance industries": "RELIANCE"}
+
+        result_map, still_unresolved = loader._fuzzy_resolve(
+            enhanced, remaining, norm_lookup, threshold=85
+        )
+        assert result_map.get("reliance industrie") == "RELIANCE"
+        assert len(still_unresolved) == 0
+
+    def test_fuzzy_no_match_below_threshold(self):
+        loader = HistoricalLoader()
+        enhanced: dict = {}
+        remaining = {"completely different name"}
+        norm_lookup = {"reliance industries": "RELIANCE"}
+
+        result_map, still_unresolved = loader._fuzzy_resolve(
+            enhanced, remaining, norm_lookup, threshold=90
+        )
+        assert "completely different name" in still_unresolved
+
+    def test_fuzzy_graceful_without_rapidfuzz(self):
+        loader = HistoricalLoader()
+        enhanced = {"A": "SYM_A"}
+        remaining = {"B"}
+        norm_lookup = {"b company": "SYM_B"}
+
+        with patch.dict(
+            "sys.modules",
+            {"rapidfuzz": None, "rapidfuzz.fuzz": None, "rapidfuzz.process": None},
+        ):
+            result_map, still_unresolved = loader._fuzzy_resolve(
+                enhanced, remaining, norm_lookup
+            )
+        assert "B" in still_unresolved
+        assert result_map == {"A": "SYM_A"}
