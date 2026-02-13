@@ -1,13 +1,10 @@
 """Quality report generator — summarize data quality checks."""
 
 from datetime import date
-from typing import Dict, List, Optional
-
-import pandas as pd
 
 from marketdata.core.logging import get_logger
-from marketdata.quality.checker import DataQualityChecker
 from marketdata.db.session import SessionManager
+from marketdata.quality.checker import DataQualityChecker
 
 logger = get_logger("quality.reporter")
 
@@ -20,10 +17,10 @@ class QualityReportGenerator:
 
     def generate_report(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
-        end_date: Optional[date] = None,
-    ) -> Dict:
+        end_date: date | None = None,
+    ) -> dict:
         """Generate a comprehensive quality report."""
         results = self._checker.run_all_checks(symbols, start_date, end_date)
 
@@ -58,9 +55,9 @@ class QualityReportGenerator:
 
     def print_report(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
-        end_date: Optional[date] = None,
+        end_date: date | None = None,
     ):
         """Print a formatted quality report to stdout."""
         report = self.generate_report(symbols, start_date, end_date)

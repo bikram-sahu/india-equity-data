@@ -52,8 +52,8 @@ def fetch_prices(universe, start, end, provider):
 @click.option("--provider", "-p", default="yahoo", help="Data provider")
 def fetch_fundamentals(universe, provider):
     """Fetch fundamental data."""
-    from marketdata.research.api import MarketData
     from marketdata.providers import provider_factory
+    from marketdata.research.api import MarketData
 
     md = MarketData()
     symbols = _parse_universe(universe, md)
@@ -92,6 +92,7 @@ def fetch_all(universe, start, end, provider):
 def update(universe, days_back, provider):
     """Incremental update (fetch recent data)."""
     from datetime import date, timedelta
+
     from marketdata.research.api import MarketData
 
     md = MarketData()
@@ -149,7 +150,6 @@ def quality_check(universe, start):
     else:
         symbols = md._price_repo.get_available_symbols(layer="clean")
 
-    from datetime import date as date_type
     import pandas as pd
 
     md._quality_reporter.print_report(symbols, pd.Timestamp(start).date())
@@ -216,7 +216,7 @@ def universe_load_historical(cache_dir):
     click.echo("\nStoring to database...")
     summary = store.store_all(data)
 
-    click.echo(f"\nDone.")
+    click.echo("\nDone.")
     click.echo(f"  Monthly snapshots stored: {summary['monthly_snapshots_stored']}")
     click.echo(f"  Daily NIFTY500 snapshots: {summary['daily_nifty500_snapshots_stored']}")
     click.echo(f"  Indices: {summary['indices']}")
@@ -303,9 +303,9 @@ def pipeline_run(universe, start, end, provider):
 @click.option("--start", "-s", required=True, help="Start date")
 def pipeline_rebuild_clean(universe, start):
     """Rebuild clean prices from raw data."""
-    from marketdata.research.api import MarketData
-    from marketdata.providers import provider_factory
     from marketdata.pipeline.orchestrator import DataPipelineOrchestrator
+    from marketdata.providers import provider_factory
+    from marketdata.research.api import MarketData
 
     md = MarketData()
     symbols = _parse_universe(universe, md)
@@ -320,9 +320,9 @@ def pipeline_rebuild_clean(universe, start):
 @click.option("--start", "-s", required=True, help="Start date")
 def pipeline_rebuild_derived(universe, start):
     """Rebuild derived data from clean prices."""
-    from marketdata.research.api import MarketData
-    from marketdata.providers import provider_factory
     from marketdata.pipeline.orchestrator import DataPipelineOrchestrator
+    from marketdata.providers import provider_factory
+    from marketdata.research.api import MarketData
 
     md = MarketData()
     symbols = _parse_universe(universe, md)

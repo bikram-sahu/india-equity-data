@@ -1,6 +1,5 @@
 """NSE constituent scraper — fetch index constituents from NSE India."""
 
-from typing import List
 
 import requests
 
@@ -46,7 +45,7 @@ class NSEConstituentScraper:
         except Exception as e:
             logger.warning("NSE session init failed: %s", e)
 
-    def fetch_constituents(self, index_name: str) -> List[str]:
+    def fetch_constituents(self, index_name: str) -> list[str]:
         """Fetch current constituents for an NSE index."""
         nse_name = self.INDEX_MAP.get(index_name, index_name)
         self._init_session()

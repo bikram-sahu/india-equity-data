@@ -10,7 +10,7 @@ Known issues:
 """
 
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -30,9 +30,9 @@ class YahooFinanceProvider(AbstractDataProvider):
 
     def __init__(
         self,
-        rate_limit_delay: Optional[float] = None,
-        max_retries: Optional[int] = None,
-        batch_size: Optional[int] = None,
+        rate_limit_delay: float | None = None,
+        max_retries: int | None = None,
+        batch_size: int | None = None,
     ):
         cfg = ProviderConfig()
         self.delay = rate_limit_delay or cfg.yahoo_rate_limit
@@ -69,7 +69,7 @@ class YahooFinanceProvider(AbstractDataProvider):
         return pd.DataFrame()
 
     def _fetch_single(
-        self, symbol: str, start_date: str, end_date: Optional[str], collector: list
+        self, symbol: str, start_date: str, end_date: str | None, collector: list
     ):
         import yfinance as yf
 
@@ -111,9 +111,9 @@ class YahooFinanceProvider(AbstractDataProvider):
 
     def fetch_prices(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         import yfinance as yf
 
@@ -137,7 +137,7 @@ class YahooFinanceProvider(AbstractDataProvider):
                 columns=["symbol", "date", "open", "high", "low", "close", "volume"]
             )
 
-        all_data: List[pd.DataFrame] = []
+        all_data: list[pd.DataFrame] = []
         yahoo_symbols = [self._ensure_ns_suffix(s) for s in symbols]
 
         for i in range(0, len(yahoo_symbols), self.batch_size):
@@ -220,7 +220,7 @@ class YahooFinanceProvider(AbstractDataProvider):
         )
         return result
 
-    def fetch_metadata(self, symbols: List[str]) -> pd.DataFrame:
+    def fetch_metadata(self, symbols: list[str]) -> pd.DataFrame:
         import yfinance as yf
 
         if not symbols:
@@ -229,7 +229,7 @@ class YahooFinanceProvider(AbstractDataProvider):
                 columns=["symbol", "name", "sector", "industry", "market_cap", "exchange"]
             )
 
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for symbol in symbols:
             yahoo_sym = self._ensure_ns_suffix(symbol)
             try:
@@ -254,9 +254,9 @@ class YahooFinanceProvider(AbstractDataProvider):
 
     def fetch_corporate_actions(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         import yfinance as yf
 
@@ -280,7 +280,7 @@ class YahooFinanceProvider(AbstractDataProvider):
                 columns=["symbol", "ex_date", "action_type", "ratio_numerator", "ratio_denominator"]
             )
 
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for symbol in symbols:
             yahoo_sym = self._ensure_ns_suffix(symbol)
             try:
@@ -309,9 +309,9 @@ class YahooFinanceProvider(AbstractDataProvider):
 
     def fetch_dividends(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         import yfinance as yf
 
@@ -335,7 +335,7 @@ class YahooFinanceProvider(AbstractDataProvider):
                 columns=["symbol", "ex_date", "amount", "dividend_type"]
             )
 
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for symbol in symbols:
             yahoo_sym = self._ensure_ns_suffix(symbol)
             try:
@@ -363,8 +363,8 @@ class YahooFinanceProvider(AbstractDataProvider):
 
     def fetch_fundamentals(
         self,
-        symbols: List[str],
-        period_type: Optional[str] = None,
+        symbols: list[str],
+        period_type: str | None = None,
     ) -> pd.DataFrame:
         """Fetch quarterly/annual financials from yfinance.
 
@@ -373,7 +373,7 @@ class YahooFinanceProvider(AbstractDataProvider):
         """
         import yfinance as yf
 
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for symbol in symbols:
             yahoo_sym = self._ensure_ns_suffix(symbol)
             try:
@@ -434,11 +434,12 @@ class YahooFinanceProvider(AbstractDataProvider):
 
     def fetch_index_prices(
         self,
-        index_names: List[str],
+        index_names: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         import yfinance as yf
+
         from marketdata.core.constants import NSE_INDEX_TICKERS
 
         if not index_names:
@@ -461,7 +462,7 @@ class YahooFinanceProvider(AbstractDataProvider):
                 columns=["index_name", "date", "open", "high", "low", "close", "volume"]
             )
 
-        rows: List[pd.DataFrame] = []
+        rows: list[pd.DataFrame] = []
         for name in index_names:
             yahoo_ticker = NSE_INDEX_TICKERS.get(name, name)
             try:

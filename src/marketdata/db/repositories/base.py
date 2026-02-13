@@ -1,14 +1,11 @@
 """Base repository with common CRUD patterns."""
 
 from datetime import date
-from typing import Any, List, Optional, Type
 
 import pandas as pd
 from sqlalchemy import text
-from sqlalchemy.orm import Session
 
 from marketdata.core.logging import get_logger
-from marketdata.db.models.base import Base
 from marketdata.db.session import SessionManager
 
 logger = get_logger("db.repositories.base")
@@ -57,8 +54,8 @@ class BaseRepository:
         self,
         df: pd.DataFrame,
         table_name: str,
-        conflict_columns: List[str],
-        update_columns: Optional[List[str]] = None,
+        conflict_columns: list[str],
+        update_columns: list[str] | None = None,
     ) -> int:
         """Upsert a DataFrame using INSERT ... ON CONFLICT DO UPDATE.
 
@@ -104,7 +101,7 @@ class BaseRepository:
         return rows
 
     def _insert_ignore(
-        self, df: pd.DataFrame, table_name: str, conflict_columns: List[str]
+        self, df: pd.DataFrame, table_name: str, conflict_columns: list[str]
     ) -> int:
         """Insert rows, ignoring conflicts."""
         all_columns = list(df.columns)
@@ -131,7 +128,7 @@ class BaseRepository:
     def query_to_dataframe(
         self,
         sql: str,
-        params: Optional[dict] = None,
+        params: dict | None = None,
     ) -> pd.DataFrame:
         """Execute a SQL query and return results as a DataFrame."""
         with self._sm.engine.connect() as conn:
@@ -140,7 +137,7 @@ class BaseRepository:
     def query_by_symbols_and_dates(
         self,
         table_name: str,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
         end_date: date,
         date_column: str = "date",

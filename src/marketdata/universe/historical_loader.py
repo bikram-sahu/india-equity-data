@@ -16,11 +16,34 @@ import zipfile
 from dataclasses import dataclass, field
 
 import pandas as pd
-import pdfplumber
 import requests
-from tqdm import tqdm
 
 from marketdata.core.logging import get_logger
+
+
+def _get_pdfplumber():
+    """Lazy import for optional pdfplumber dependency."""
+    try:
+        import pdfplumber
+        return pdfplumber
+    except ImportError as err:
+        raise ImportError(
+            "pdfplumber is required for PDF parsing. "
+            "Install it with: pip install marketdata[historical]"
+        ) from err
+
+
+def _get_tqdm():
+    """Lazy import for optional tqdm dependency."""
+    try:
+        from tqdm import tqdm
+        return tqdm
+    except ImportError:
+        # Fallback: return a no-op wrapper
+        def _noop_tqdm(iterable, **kwargs):
+            return iterable
+        return _noop_tqdm
+
 
 warnings.filterwarnings("ignore")
 logger = get_logger("universe.historical_loader")
@@ -110,6 +133,7 @@ def _parse_pdf_tables(pdf_bytes: bytes) -> list[dict[str, str]]:
 
     Returns list of dicts with 'symbol' and/or 'security_name' keys.
     """
+    pdfplumber = _get_pdfplumber()
     rows = []
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
@@ -290,6 +314,7 @@ class HistoricalLoader:
         month_keys = _month_keys()
         logger.info("Downloading %d monthly weightage ZIPs ...", len(month_keys))
 
+        tqdm = _get_tqdm()
         for mk in tqdm(month_keys, desc="Downloading snapshots"):
             url = WEIGHTAGE_URL_TEMPLATE.format(month_year=mk)
             try:

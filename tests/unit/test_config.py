@@ -41,7 +41,7 @@ class TestPipelineConfig:
         assert cfg.max_ffill_days == 5
 
     def test_validation(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             PipelineConfig(fundamental_lag_quarterly=10)  # below ge=30
 
 

@@ -1,7 +1,6 @@
 """Index price and constituent snapshot repository."""
 
 from datetime import date
-from typing import Dict, List, Optional
 
 import pandas as pd
 
@@ -31,7 +30,7 @@ class IndexRepository(BaseRepository):
         index_name: str,
         start_date: date,
         end_date: date,
-        provider: Optional[str] = None,
+        provider: str | None = None,
     ) -> pd.DataFrame:
         """Load index OHLCV data."""
         sql = (
@@ -56,10 +55,10 @@ class IndexRepository(BaseRepository):
         self,
         index_name: str,
         effective_date: date,
-        symbols: List[str],
+        symbols: list[str],
         source: str = "nse_scrape",
-        additions: Optional[List[str]] = None,
-        deletions: Optional[List[str]] = None,
+        additions: list[str] | None = None,
+        deletions: list[str] | None = None,
     ) -> int:
         """Save a constituent snapshot."""
         df = pd.DataFrame([{
@@ -78,7 +77,7 @@ class IndexRepository(BaseRepository):
 
     def get_constituents_as_of(
         self, index_name: str, as_of_date: date
-    ) -> Optional[List[str]]:
+    ) -> list[str] | None:
         """Get index constituents as of a specific date (point-in-time).
 
         Returns the most recent snapshot on or before as_of_date.
@@ -115,7 +114,7 @@ class IndexRepository(BaseRepository):
         start_date: date,
         end_date: date,
         rebalance_freq: str = "ME",
-    ) -> Dict[date, List[str]]:
+    ) -> dict[date, list[str]]:
         """Build a point-in-time universe map for backtesting.
 
         Returns a dict mapping rebalance dates to constituent lists.
@@ -124,7 +123,7 @@ class IndexRepository(BaseRepository):
             start=start_date, end=end_date, freq=rebalance_freq
         )
 
-        universe_map: Dict[date, List[str]] = {}
+        universe_map: dict[date, list[str]] = {}
         for dt in rebalance_dates:
             d = dt.date()
             constituents = self.get_constituents_as_of(index_name, d)
@@ -133,7 +132,7 @@ class IndexRepository(BaseRepository):
 
         return universe_map
 
-    def get_available_indices(self) -> List[str]:
+    def get_available_indices(self) -> list[str]:
         """List indices that have constituent snapshots."""
         df = self.query_to_dataframe(
             "SELECT DISTINCT index_name FROM constituent_snapshots ORDER BY index_name"

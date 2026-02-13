@@ -4,8 +4,7 @@ Fetches data directly from NSE India — bhavcopy (daily EOD data),
 corporate actions, and index constituent lists.
 """
 
-import io
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import pandas as pd
 import requests
@@ -68,9 +67,9 @@ class NSEDirectProvider(AbstractDataProvider):
 
     def fetch_prices(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Fetch EOD prices from NSE bhavcopy (day-by-day).
 
@@ -96,7 +95,7 @@ class NSEDirectProvider(AbstractDataProvider):
                 columns=["symbol", "date", "open", "high", "low", "close", "volume"]
             )
 
-        all_data: List[pd.DataFrame] = []
+        all_data: list[pd.DataFrame] = []
         symbol_set = set(s.upper() for s in symbols)
         dates = pd.bdate_range(start_date, end_date or pd.Timestamp.now())
 
@@ -152,13 +151,13 @@ class NSEDirectProvider(AbstractDataProvider):
 
     # ── metadata ────────────────────────────────────────────────
 
-    def fetch_metadata(self, symbols: List[str]) -> pd.DataFrame:
+    def fetch_metadata(self, symbols: list[str]) -> pd.DataFrame:
         if not symbols:
             logger.warning("No symbols provided to fetch_metadata")
             return pd.DataFrame(
                 columns=["symbol", "name", "sector", "industry", "market_cap", "exchange"]
             )
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for symbol in symbols:
             try:
                 resp = self._get(
@@ -186,9 +185,9 @@ class NSEDirectProvider(AbstractDataProvider):
 
     def fetch_corporate_actions(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         if not symbols:
             logger.warning("No symbols provided to fetch_corporate_actions")
@@ -210,7 +209,7 @@ class NSEDirectProvider(AbstractDataProvider):
                 columns=["symbol", "ex_date", "action_type", "ratio_numerator", "ratio_denominator"]
             )
 
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for symbol in symbols:
             try:
                 url = (
@@ -254,9 +253,9 @@ class NSEDirectProvider(AbstractDataProvider):
 
     def fetch_dividends(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         if not symbols:
             logger.warning("No symbols provided to fetch_dividends")
@@ -279,7 +278,7 @@ class NSEDirectProvider(AbstractDataProvider):
             )
 
         import re
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for symbol in symbols:
             try:
                 url = (
@@ -318,7 +317,7 @@ class NSEDirectProvider(AbstractDataProvider):
 
     # ── index constituents ──────────────────────────────────────
 
-    def fetch_index_constituents(self, index_name: str) -> List[str]:
+    def fetch_index_constituents(self, index_name: str) -> list[str]:
         """Fetch current constituent list for an NSE index."""
         index_map = {
             "NIFTY50": "NIFTY 50",

@@ -1,7 +1,6 @@
 """Corporate action and dividend repository."""
 
 from datetime import date
-from typing import List
 
 import pandas as pd
 
@@ -28,7 +27,7 @@ class CorporateActionRepository(BaseRepository):
 
     def get_corporate_actions(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
         end_date: date,
     ) -> pd.DataFrame:
@@ -63,7 +62,7 @@ class CorporateActionRepository(BaseRepository):
 
     def get_dividends(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: date,
         end_date: date,
     ) -> pd.DataFrame:

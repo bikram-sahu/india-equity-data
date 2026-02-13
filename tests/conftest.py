@@ -1,6 +1,5 @@
 """Shared test fixtures and sample data factories."""
 
-from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd

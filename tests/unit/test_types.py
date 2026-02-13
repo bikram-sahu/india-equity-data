@@ -4,8 +4,6 @@ from marketdata.core.types import (
     AssetType,
     CorporateActionType,
     DataLayer,
-    DividendType,
-    MarketCapCategory,
     PeriodType,
     ProviderName,
     QualityStatus,

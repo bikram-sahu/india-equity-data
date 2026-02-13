@@ -4,7 +4,6 @@ The composite provider tries multiple providers in a priority order,
 reconciles data, and picks the best source per data type.
 """
 
-from typing import Dict, List, Optional
 
 import pandas as pd
 
@@ -21,19 +20,19 @@ class CompositeProvider(AbstractDataProvider):
 
     def __init__(
         self,
-        providers: Optional[List[AbstractDataProvider]] = None,
-        price_priority: Optional[List[str]] = None,
+        providers: list[AbstractDataProvider] | None = None,
+        price_priority: list[str] | None = None,
     ):
         if providers is None:
             from marketdata.providers.yahoo import YahooFinanceProvider
             providers = [YahooFinanceProvider()]
-        self._providers: Dict[str, AbstractDataProvider] = {p.name: p for p in providers}
+        self._providers: dict[str, AbstractDataProvider] = {p.name: p for p in providers}
         self._price_priority = price_priority or ["yahoo", "jugaad", "nse"]
 
-    def _get_provider(self, name: str) -> Optional[AbstractDataProvider]:
+    def _get_provider(self, name: str) -> AbstractDataProvider | None:
         return self._providers.get(name)
 
-    def _best_provider(self, priority: List[str]) -> Optional[AbstractDataProvider]:
+    def _best_provider(self, priority: list[str]) -> AbstractDataProvider | None:
         for name in priority:
             p = self._get_provider(name)
             if p is not None:
@@ -44,9 +43,9 @@ class CompositeProvider(AbstractDataProvider):
 
     def fetch_prices(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         """Fetch prices using priority order, merge from multiple providers."""
         all_data: list[pd.DataFrame] = []
@@ -80,7 +79,7 @@ class CompositeProvider(AbstractDataProvider):
 
     # ── metadata ────────────────────────────────────────────────
 
-    def fetch_metadata(self, symbols: List[str]) -> pd.DataFrame:
+    def fetch_metadata(self, symbols: list[str]) -> pd.DataFrame:
         provider = self._best_provider(["yahoo", "nse"])
         if provider is None:
             return pd.DataFrame(
@@ -92,9 +91,9 @@ class CompositeProvider(AbstractDataProvider):
 
     def fetch_corporate_actions(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         all_data: list[pd.DataFrame] = []
         for name in ["nse", "yahoo"]:
@@ -122,9 +121,9 @@ class CompositeProvider(AbstractDataProvider):
 
     def fetch_dividends(
         self,
-        symbols: List[str],
+        symbols: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         all_data: list[pd.DataFrame] = []
         for name in ["nse", "yahoo"]:
@@ -152,8 +151,8 @@ class CompositeProvider(AbstractDataProvider):
 
     def fetch_fundamentals(
         self,
-        symbols: List[str],
-        period_type: Optional[str] = None,
+        symbols: list[str],
+        period_type: str | None = None,
     ) -> pd.DataFrame:
         provider = self._best_provider(["yahoo"])
         if provider is None:
@@ -164,9 +163,9 @@ class CompositeProvider(AbstractDataProvider):
 
     def fetch_index_prices(
         self,
-        index_names: List[str],
+        index_names: list[str],
         start_date: str,
-        end_date: Optional[str] = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         provider = self._best_provider(["yahoo", "jugaad"])
         if provider is None:
@@ -175,7 +174,7 @@ class CompositeProvider(AbstractDataProvider):
             )
         return provider.fetch_index_prices(index_names, start_date, end_date)
 
-    def fetch_index_constituents(self, index_name: str) -> List[str]:
+    def fetch_index_constituents(self, index_name: str) -> list[str]:
         provider = self._best_provider(["nse"])
         if provider is None:
             return []

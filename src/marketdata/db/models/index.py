@@ -2,8 +2,8 @@
 
 from datetime import date, datetime, timezone
 
-from sqlalchemy import BigInteger, Date, DateTime, Index as SaIndex, Numeric, String, Text
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import BigInteger, Date, DateTime, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Index as SaIndex
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
