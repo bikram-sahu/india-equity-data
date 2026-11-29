@@ -114,13 +114,39 @@ class DataPipelineOrchestrator:
         logger.info("Cleaning %d raw price records", len(raw_prices))
         clean = self._cleaner.clean_price_data(raw_prices)
 
-        if not corp_actions.empty:
-            clean = self._adjuster.adjust_prices(clean, corp_actions)
-        else:
-            clean["adj_close"] = clean["close"]
+        clean = self._adjust(clean, corp_actions)
 
         self._price_repo.save_clean_prices(clean)
         logger.info("Stored %d clean price records", len(clean))
+
+    def _adjust(self, clean: pd.DataFrame, corp_actions: pd.DataFrame) -> pd.DataFrame:
+        """Back-adjust for splits/bonuses only rows whose source sent raw prices.
+
+        Sources such as Yahoo (auto_adjust=True) already return adjusted
+        prices; adjusting them again divides pre-split history by the split
+        ratio a second time.
+        """
+        clean = clean.copy()
+        clean["adj_close"] = clean["close"].astype(float)
+        if corp_actions.empty or clean.empty:
+            return clean
+
+        sources = getattr(self.provider, "providers", [self.provider])
+        adjusted = {p.name for p in sources if getattr(p, "prices_adjusted", False)}
+        if "provider" in clean.columns:
+            needs = ~clean["provider"].isin(adjusted)
+        else:
+            needs = pd.Series(self.provider.name not in adjusted, index=clean.index)
+
+        if needs.any():
+            raw = self._adjuster.adjust_prices(clean[needs], corp_actions)
+            clean.loc[needs, "adj_close"] = raw["adj_close"].to_numpy()
+        logger.info(
+            "Split/bonus adjustment: %d rows adjusted, %d already adjusted at source",
+            int(needs.sum()),
+            int((~needs).sum()),
+        )
+        return clean
 
     def _fetch_fundamentals(self, symbols: list[str]):
         logger.info("Fetching fundamentals for %d symbols", len(symbols))

@@ -27,6 +27,7 @@ class YahooFinanceProvider(AbstractDataProvider):
     """Fetch Indian stock data from Yahoo Finance with batch download and retries."""
 
     name = "yahoo"
+    prices_adjusted = True  # yfinance auto_adjust=True applies splits and dividends
 
     def __init__(
         self,
@@ -76,7 +77,9 @@ class YahooFinanceProvider(AbstractDataProvider):
         try:
             self._limiter.acquire()
             ticker = yf.Ticker(symbol)
-            df = self._download_with_retry(ticker, start=start_date, end=end_date)
+            df = self._download_with_retry(
+                ticker, start=start_date, end=end_date, auto_adjust=True
+            )
             if df.empty:
                 logger.debug("No data for %s", symbol)
                 return

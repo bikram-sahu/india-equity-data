@@ -29,6 +29,10 @@ class CompositeProvider(AbstractDataProvider):
         self._providers: dict[str, AbstractDataProvider] = {p.name: p for p in providers}
         self._price_priority = price_priority or ["yahoo", "jugaad", "nse"]
 
+    @property
+    def providers(self) -> list[AbstractDataProvider]:
+        return list(self._providers.values())
+
     def _get_provider(self, name: str) -> AbstractDataProvider | None:
         return self._providers.get(name)
 
