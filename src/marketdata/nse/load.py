@@ -187,3 +187,56 @@ def backfill(
         if i % 50 == 0:
             logger.info("Backfill %d/%d days (%s)", i, len(days), d)
     return totals
+
+
+def session_gaps(sm: SessionManager, since: date | None = None, share: float = 0.5) -> pd.DataFrame:
+    """Trading days whose NSE previous close skips over the day we last loaded.
+
+    NSE's PREVCLOSE is the close of the previous session. When most stocks'
+    PREVCLOSE differs from the close we hold for the prior loaded day, a
+    session in between is missing: a Muhurat (Diwali) or Budget-day weekend
+    session, or a special Saturday session. Returns [date, prev_date, broken, n].
+    """
+    since = since or date(1990, 1, 1)
+    with sm.session_scope() as s:
+        r = s.execute(
+            text("""
+                WITH x AS (
+                    SELECT date, prev_close,
+                           lag(close) OVER w AS pc, lag(date) OVER w AS pd
+                    FROM nse_bhavcopy
+                    WHERE series = 'EQ' AND date >= CAST(:since AS date) - 15
+                    WINDOW w AS (PARTITION BY symbol, series ORDER BY date)
+                )
+                SELECT date, max(pd) AS prev_date,
+                       sum((abs(prev_close - pc) > 0.011)::int) AS broken, count(*) AS n
+                FROM x WHERE pc IS NOT NULL AND date >= :since AND date - pd BETWEEN 1 AND 6
+                GROUP BY date
+                HAVING sum((abs(prev_close - pc) > 0.011)::int) > :share * count(*)
+                ORDER BY date
+            """),
+            {"since": since, "share": share},
+        )
+        return pd.DataFrame(r.fetchall(), columns=list(r.keys()))
+
+
+def load_missing_sessions(
+    sm: SessionManager, archive: NSEArchive, since: date | None = None
+) -> list[date]:
+    """Fetch bhavcopies for calendar days inside session gaps. Returns days loaded."""
+    gaps = session_gaps(sm, since)
+    done = loaded_dates(sm, "bhavcopy")
+    found = []
+    for g in gaps.itertuples(index=False):
+        d = g.prev_date + timedelta(days=1)
+        while d < g.date:
+            if d not in done:
+                try:
+                    if load_bhavcopy(sm, archive, d):
+                        found.append(d)
+                        logger.info("Loaded special session %s", d)
+                except Exception as e:
+                    logger.error("Special session %s failed: %s", d, e)
+                    _log(sm, "bhavcopy", d, "failed", 0, str(e))
+            d += timedelta(days=1)
+    return found

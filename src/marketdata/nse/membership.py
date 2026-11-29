@@ -4,8 +4,9 @@ Inputs (dated constituent lists):
 - nse_monthly_pdf snapshots (constituent_snapshots): composition at the END of
   the named month, so each is dated to that month's last day. A mid-month
   change is therefore picked up late, never early (no look-ahead).
-- nse_events_reconstructed (constituent_snapshots): NIFTY 500 rebuilt daily
-  from NSE's inclusion/exclusion events, 1998-2020, exact dates.
+- nse_events_reconstructed (constituent_snapshots): NIFTY 500 rebuilt from
+  NSE's inclusion/exclusion events, 1998-2020. Used only before the official
+  monthly lists begin (Oct 2015): afterwards it drifts and uses stale symbols.
 - nse_index_lists: lists published by niftyindices, recorded daily from now on.
 - Derived: NIFTY 100 = NIFTY 50 + NIFTY Next 50 by definition, used where the
   NIFTY 100 list itself is missing.
@@ -83,6 +84,17 @@ def collect_lists(sm: SessionManager) -> dict[str, list[tuple[date, frozenset, s
         lists["NIFTY100"].append((d, n50[d] | nxt[d], "derived_50_plus_next50", "monthly"))
 
     for idx in lists:
+        # Event-reconstructed lists drift from the official ones and carry
+        # outdated symbols (e.g. IDFCBANK for IDFCFIRSTB, 15 names off in Jan
+        # 2020), so use them only before official monthly lists begin.
+        pdf_start = min(
+            (d for d, _, src, _ in lists[idx] if src == "nse_monthly_pdf"), default=None
+        )
+        if pdf_start is not None:
+            lists[idx] = [
+                it for it in lists[idx] if it[2] != "nse_events_reconstructed" or it[0] < pdf_start
+            ]
+    for idx in lists:
         # one list per date; prefer exact sources over derived/monthly
         rank = {
             "niftyindices_list": 0,
@@ -113,21 +125,32 @@ def check_derivation(lists) -> dict:
 def build_membership(sm: SessionManager, lists=None):
     lists = lists or collect_lists(sm)
     syms = _read(sm, "SELECT security_id, symbol, valid_from, valid_to FROM security_symbols")
+    life = _read(sm, "SELECT security_id, last_date FROM securities")
+    last_trade = dict(zip(life["security_id"], life["last_date"], strict=True))
+    data_start = syms["valid_from"].min() if not syms.empty else None
+    data_end = syms["valid_to"].max() if not syms.empty else None
     by_sym = defaultdict(list)
     for r in syms.itertuples(index=False):
         by_sym[r.symbol].append(r)
 
-    def resolve(symbol, on):
+    def resolve(symbol, start, end):
+        """The security trading as ``symbol`` during [start, end].
+
+        Matched on overlap with the whole interval, not its start: a stock in
+        NIFTY 500 since 1998 starts its interval long before price data does.
+        Among overlapping securities the longest overlap wins; failing that,
+        the nearest within 120 days (lists can lag a rename by weeks).
+        """
+        end = end or date.max
         best = None
         for r in by_sym.get(symbol, []):
-            gap = (
-                0
-                if r.valid_from <= on <= r.valid_to
-                else min(abs((on - r.valid_from).days), abs((on - r.valid_to).days))
-            )
-            if best is None or gap < best[0]:
-                best = (gap, r.security_id)
-        return best[1] if best and best[0] <= 120 else None
+            overlap = (min(end, r.valid_to) - max(start, r.valid_from)).days
+            score = (0, -overlap) if overlap >= 0 else (1, -overlap)
+            if best is None or score < best[0]:
+                best = (score, r.security_id)
+        if best is None or (best[0][0] == 1 and best[0][1] > 120):
+            return None
+        return best[1]
 
     membership, coverage, unresolved = [], [], defaultdict(set)
     for idx, items in lists.items():
@@ -170,10 +193,22 @@ def build_membership(sm: SessionManager, lists=None):
 
     rows = []
     for idx, symbol, start, end, src in membership:
-        sec = resolve(symbol, start)
+        if data_start is not None and end is not None and end < data_start:
+            continue  # ended before price history begins
+        if data_start is not None and start < data_start:
+            start = data_start  # usable only where prices exist, like coverage
+        sec = resolve(symbol, start, end)
         if sec is None:
             unresolved[idx].add(symbol)
             continue
+        # A stock that stopped trading for good (delisted, merged) leaves the
+        # index that day; a monthly list would otherwise keep it to month end.
+        last = last_trade.get(sec)
+        if last is not None and data_end is not None and last < data_end - timedelta(days=30):
+            if end is None or end > last:
+                end = last
+            if end < start:
+                continue
         rows.append(
             {
                 "index_name": idx,
@@ -186,6 +221,10 @@ def build_membership(sm: SessionManager, lists=None):
         )
     df = pd.DataFrame(rows).drop_duplicates(["index_name", "security_id", "valid_from"])
     cov = pd.DataFrame(coverage)
+    if data_start is not None and not cov.empty:
+        # membership is only usable where prices exist
+        cov = cov[cov["covered_to"] >= data_start].copy()
+        cov["covered_from"] = cov["covered_from"].clip(lower=data_start)
     return df, cov, {k: sorted(v) for k, v in unresolved.items()}
 
 

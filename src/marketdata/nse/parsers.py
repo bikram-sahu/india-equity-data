@@ -210,8 +210,8 @@ def parse_purpose(purpose: str) -> list[ActionTerms]:
     out: list[ActionTerms] = []
 
     split = re.search(
-        rf"(?:FV\s*SPLI?T|SPLIT|SUB-?DIVISION|FACE VALUE SPLIT|CONSOLIDATION|FV\s*CONSOLIDATION)"
-        rf".*?{_MONEY}.*?\bTO\b\s*(?:RS|RE|INR)?\.?\s*{_NUM}",  # "TO RE 1" or just "TO 1"
+        rf"(?:FV\s*SPLI?T|SPLI?T|SUB-?DIVISION|FACE VALUE SPLIT|CONSOLIDATION|FV\s*CONSOLIDATION)"
+        rf".*?{_MONEY}.*?(?<![A-Z])TO\s*(?:RS|RE|INR)?\.?\s*{_NUM}",  # "TO RE 1", "TO 1", "10TORS.2"
         p,
     )
     if split:
@@ -219,7 +219,7 @@ def parse_purpose(purpose: str) -> list[ActionTerms]:
         if old_fv > 0 and new_fv > 0 and old_fv != new_fv:
             out.append(ActionTerms("split", price_factor=new_fv / old_fv))
 
-    for a, b in re.findall(r"BONUS\s*(?:ISSUE)?\s*(\d+)\s*:\s*(\d+)", p):
+    for a, b in re.findall(r"\bBON(?:US)?\s*(?:ISSUE)?\s*(\d+)\s*:\s*(\d+)", p):
         a, b = float(a), float(b)
         if a > 0 and b > 0:
             out.append(ActionTerms("bonus", price_factor=b / (a + b)))

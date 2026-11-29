@@ -36,7 +36,7 @@ from marketdata.nse.parsers import parse_purpose
 logger = get_logger("nse.build")
 
 # Accepted when adjusting prices
-APPLIED_STATUSES = ("verified", "estimated", "ok")
+APPLIED_STATUSES = ("verified", "estimated", "ok", "inferred")
 # A split/bonus is verified if the ex-date open / previous close is within
 # this log-distance of the stated factor (about +-16%, beyond a normal day).
 VERIFY_TOLERANCE = 0.15
@@ -111,11 +111,16 @@ def link_runs(runs: pd.DataFrame, changes: pd.DataFrame) -> pd.DataFrame:
 
     # Renames missing from the symbol-change file: same issuer, and the new
     # symbol starts within 10 days after the old one's last trade.
+    # An identical full ISIN is the same instrument whatever the gap (e.g. an
+    # illiquid InvIT renamed after months without a trade).
     for _, g in runs.sort_values("first_date").groupby("issuer"):
         rows = list(g.itertuples(index=False))
         for prev, cur in zip(rows, rows[1:], strict=False):
             gap = (cur.first_date - prev.last_date).days
-            if prev.symbol != cur.symbol and 0 < gap <= 10:
+            same_isin = getattr(prev, "isin_last", None) is not None and getattr(
+                prev, "isin_last", None
+            ) == getattr(cur, "isin_first", None)
+            if prev.symbol != cur.symbol and gap > 0 and (gap <= 10 or same_isin):
                 uf.union((prev.symbol, prev.issuer), (cur.symbol, cur.issuer))
 
     comps = [uf.find(k) for k in keys]
@@ -136,7 +141,9 @@ def build_securities(sm: SessionManager) -> tuple[pd.DataFrame, pd.DataFrame]:
     runs = _read(
         sm,
         """
-        SELECT symbol, substr(isin, 1, 7) AS issuer, min(date) AS first_date, max(date) AS last_date
+        SELECT symbol, substr(isin, 1, 7) AS issuer, min(date) AS first_date, max(date) AS last_date,
+               (array_agg(isin ORDER BY date))[1] AS isin_first,
+               (array_agg(isin ORDER BY date DESC))[1] AS isin_last
         FROM nse_bhavcopy
         -- Equity shares (INE / IN9 with ISIN security type 01) plus REIT and
         -- InvIT units (series RR / IV). Excludes ETFs and fund units (INF,
@@ -405,8 +412,103 @@ def build_adjustment_events(sm: SessionManager) -> pd.DataFrame:
     return result
 
 
+# Face-value changes NSE uses (old -> new) and their price factors; consolidations > 1.
+SPLIT_FACTORS = sorted(
+    {n / o for o in (10, 5, 2, 1) for n in (5, 2, 1, 0.5) if n < o}
+    | {o / n for o in (10, 5, 2, 1) for n in (5, 2, 1, 0.5) if n < o}
+)
+BONUS_FACTORS = sorted({b / (a + b) for a in range(1, 6) for b in range(1, 6)})
+INFER_TOLERANCE = 0.06  # |log(observed / factor)|
+
+
+def _nearest(r: float, factors) -> tuple[float, float]:
+    f = min(factors, key=lambda f: abs(math.log(r / f)))
+    return f, abs(math.log(r / f))
+
+
+def infer_missing_events(sm: SessionManager, ev: pd.DataFrame) -> pd.DataFrame:
+    """Splits and bonuses missing from NSE's corporate-action file, found in prices.
+
+    NSE's file misses some actions (e.g. SHRIRAMFIN's 1:5 split on 10 Jan 2025).
+    A >40% overnight move with no applied event whose ex-date open/close ratio
+    sits within 6% of a standard face-value ratio, and where the ISIN changes
+    within 5 days (a face-value change always issues a new ISIN), is recorded
+    as an ``inferred`` split and applied. A move matching a split or bonus
+    ratio without an ISIN change is recorded ``unconfirmed`` and not applied:
+    a crash can mimic a bonus ratio.
+    """
+    jumps = _read(
+        sm,
+        """
+        WITH x AS (
+            SELECT security_id, date, open, close, isin,
+                   lag(close) OVER w AS pc, lag(date) OVER w AS pd, lag(isin) OVER w AS pisin
+            FROM eod_prices WINDOW w AS (PARTITION BY security_id ORDER BY date))
+        SELECT security_id, pd AS prev_date, date, pc, open, close, pisin,
+               EXISTS (SELECT 1 FROM eod_prices q WHERE q.security_id = x.security_id
+                       AND q.date BETWEEN x.date AND x.date + 5 AND q.isin <> x.pisin) AS isin_changed
+        FROM x WHERE pc >= 2 AND abs(ln(close / pc)) > ln(1.4)
+        """,
+    )
+    if jumps.empty:
+        return ev.iloc[0:0]
+    applied = ev[
+        ev["status"].isin(APPLIED_STATUSES)
+        & ev["kind"].isin(["split", "bonus", "rights", "demerger", "capital_reduction"])
+    ]
+    existing = set(zip(ev["security_id"], ev["ex_date"], ev["kind"], strict=True))
+    out = []
+    for j in jumps.itertuples(index=False):
+        e = applied[
+            (applied["security_id"] == j.security_id)
+            & (applied["ex_date"] > j.prev_date)
+            & (applied["ex_date"] <= j.date)
+        ]
+        r_close = float(j.close) / float(j.pc)
+        r_open = float(j.open) / float(j.pc) if j.open else r_close
+        if not e.empty and abs(math.log(r_close) - math.log(math.prod(e["price_factor"]))) < 0.15:
+            continue  # explained
+        f_split, d_split = _nearest(r_open, SPLIT_FACTORS)
+        f_bonus, d_bonus = _nearest(r_open, BONUS_FACTORS)
+        if j.isin_changed and d_split < INFER_TOLERANCE:
+            kind, f, status = "split", f_split, "inferred"
+            note = f"not in NSE file; ex-date open/prev close {r_open:.4f}; ISIN changed from {j.pisin}"
+        elif min(d_split, d_bonus) < INFER_TOLERANCE:
+            kind, f = ("split", f_split) if d_split <= d_bonus else ("bonus", f_bonus)
+            status = "unconfirmed"
+            note = f"not in NSE file; move {r_open:.4f} matches {kind} {f:.4f} but ISIN unchanged"
+        else:
+            continue
+        if (j.security_id, j.date, kind) in existing:
+            continue
+        out.append(
+            {
+                "security_id": j.security_id,
+                "ex_date": j.date,
+                "kind": kind,
+                "price_factor": f,
+                "cash": 0.0,
+                "purpose": None,
+                "method": "inferred from prices and ISIN",
+                "observed_ratio": r_close,
+                "status": status,
+                "note": note,
+            }
+        )
+    inferred = pd.DataFrame(out, columns=ev.columns if not ev.empty else None)
+    logger.info(
+        "Inferred events: %d applied, %d unconfirmed",
+        int((inferred.get("status") == "inferred").sum()) if out else 0,
+        int((inferred.get("status") == "unconfirmed").sum()) if out else 0,
+    )
+    return inferred
+
+
 def rebuild_adjustment_events(sm: SessionManager) -> pd.DataFrame:
     ev = build_adjustment_events(sm)
+    extra = infer_missing_events(sm, ev)
+    if not extra.empty:
+        ev = pd.concat([ev, extra[ev.columns]], ignore_index=True)
     with sm.session_scope() as s:
         s.execute(text("DELETE FROM adjustment_events"))
         if not ev.empty:

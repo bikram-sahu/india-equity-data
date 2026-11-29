@@ -69,6 +69,7 @@ def run_daily(
     status_dir: Path,
     today: date | None = None,
     default_start: date = date(2016, 1, 1),
+    mode: str | None = None,
 ) -> dict:
     today = today or date.today()
     started = datetime.now()
@@ -77,6 +78,11 @@ def run_daily(
     # 1. raw loads
     start = _first_unloaded(sm, default_start)
     steps["backfill"] = load.backfill(sm, archive, start, today)
+    # weekend / holiday special sessions (Muhurat, Budget day) aren't on the
+    # weekday calendar: find them through NSE's previous-close chain
+    steps["special_sessions"] = [
+        str(d) for d in load.load_missing_sessions(sm, archive, start - timedelta(days=15))
+    ]
     # corporate actions are announced ahead: always refresh the last few days
     for d in load.weekdays(today - timedelta(days=3), today):
         try:
@@ -94,18 +100,22 @@ def run_daily(
     steps["events"] = len(build.rebuild_adjustment_events(sm))
     steps["membership"] = membership.rebuild_membership(sm)["intervals"]
 
-    # 3. validate
-    checks = validate.run_all(sm, today)
-    report = validate.summary(checks) | {
+    # 3. validate: recent days on weekdays, the whole history on Saturdays
+    if mode is None:
+        mode = "full" if today.weekday() == 5 else "incremental"
+    status_dir.mkdir(parents=True, exist_ok=True)
+    checks = validate.run_all(sm, today, mode=mode, status_dir=status_dir)
+    report = validate.summary(checks, mode) | {
         "run_started": started.isoformat(timespec="seconds"),
         "run_finished": datetime.now().isoformat(timespec="seconds"),
         "steps": {k: v for k, v in steps.items()},
     }
-    status_dir.mkdir(parents=True, exist_ok=True)
-    latest = status_dir / "latest.json"
+    latest = status_dir / ("latest_full.json" if mode == "full" else "latest.json")
     previous = json.loads(latest.read_text()) if latest.exists() else None
-    latest.write_text(json.dumps(report, indent=2, default=str))
-    (status_dir / f"{today:%Y%m%d}.json").write_text(json.dumps(report, indent=2, default=str))
+    text_ = json.dumps(report, indent=2, default=str)
+    latest.write_text(text_)
+    suffix = "_full" if mode == "full" else ""
+    (status_dir / f"{today:%Y%m%d}{suffix}.json").write_text(text_)
     _notify(report, previous)
     return report
 
@@ -128,7 +138,7 @@ def _notify(report: dict, previous: dict | None = None) -> None:
     if report["status"] == "warn" and _issues(report) == _issues(previous):
         return  # same warnings as last time: already notified
     bad = [c["name"] for c in report["checks"] if c["status"] != "pass"]
-    msg = f"Market data {report['status'].upper()}: {', '.join(bad)[:150]}"
+    msg = f"Market data {report['status'].upper()} ({report.get('mode', 'incremental')}): {', '.join(bad)[:140]}"
     with contextlib.suppress(Exception):
         subprocess.run(
             ["osascript", "-e", f'display notification "{msg}" with title "marketdata daily job"'],

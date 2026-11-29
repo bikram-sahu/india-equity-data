@@ -115,6 +115,11 @@ class TestCorporateActionsFile:
         ),
         ("DIVIDEND 150%", [("dividend", 1.0, 0.0)]),
         ("ANNUAL GENERAL MEETING", []),
+        # spellings NSE actually used, which were missed before
+        ("FVSPLT FRM RS 10TO RS 2", [("split", 0.2, 0.0)]),
+        ("FV SPLT FRM RS10TO RS2", [("split", 0.2, 0.0)]),
+        ("BON 1:1/SPLIT RS.10TORS.2", [("split", 0.2, 0.0), ("bonus", 0.5, 0.0)]),
+        ("BONUS 1:4/SPLT RS10 TO RS5", [("split", 0.5, 0.0), ("bonus", 0.8, 0.0)]),
     ],
 )
 def test_parse_purpose(purpose, expected):
@@ -260,3 +265,153 @@ def test_members_named_by_symbol_on_label_date():
     md = Fake()
     assert md.members("NIFTY50", "2024-06-30", label="symbol") == ["TATAMOTORS"]
     assert md.members("NIFTY50", "2024-06-30", label="symbol", label_as_of="2025-12-31") == ["TMPV"]
+
+
+class TestLinkRunsSameIsin:
+    def test_identical_isin_links_across_a_long_gap(self):
+        runs = pd.DataFrame(
+            [
+                (
+                    "INDINFR",
+                    "INE790Z",
+                    date(2018, 5, 14),
+                    date(2024, 8, 29),
+                    "INE790Z23019",
+                    "INE790Z23019",
+                ),
+                (
+                    "INTERISE",
+                    "INE790Z",
+                    date(2025, 3, 25),
+                    date(2025, 9, 16),
+                    "INE790Z23019",
+                    "INE790Z23019",
+                ),
+            ],
+            columns=["symbol", "issuer", "first_date", "last_date", "isin_first", "isin_last"],
+        )
+        changes = pd.DataFrame(columns=["old_symbol", "new_symbol", "effective_date"])
+        assert link_runs(runs, changes)["security_id"].nunique() == 1
+
+    def test_different_isin_after_long_gap_stays_separate(self):
+        runs = pd.DataFrame(
+            [
+                (
+                    "OLDCO",
+                    "INE111A",
+                    date(2016, 1, 1),
+                    date(2018, 1, 1),
+                    "INE111A01011",
+                    "INE111A01011",
+                ),
+                (
+                    "NEWCO",
+                    "INE111A",
+                    date(2020, 1, 1),
+                    date(2021, 1, 1),
+                    "INE111A01029",
+                    "INE111A01029",
+                ),
+            ],
+            columns=["symbol", "issuer", "first_date", "last_date", "isin_first", "isin_last"],
+        )
+        changes = pd.DataFrame(columns=["old_symbol", "new_symbol", "effective_date"])
+        assert link_runs(runs, changes)["security_id"].nunique() == 2
+
+
+class TestMembershipResolution:
+    """Members are matched by overlap with the whole interval, not its start date."""
+
+    def build(self, monkeypatch, lists, symbols, securities):
+        from marketdata.nse import membership
+
+        def fake_read(sm, sql, **params):
+            if "FROM security_symbols" in sql:
+                return pd.DataFrame(
+                    symbols, columns=["security_id", "symbol", "valid_from", "valid_to"]
+                )
+            if "FROM securities" in sql:
+                return pd.DataFrame(securities, columns=["security_id", "last_date"])
+            raise AssertionError(sql)
+
+        monkeypatch.setattr(membership, "_read", fake_read)
+        return membership.build_membership(None, lists)
+
+    def test_member_since_before_price_history_is_kept(self, monkeypatch):
+        lists = {
+            "NIFTY500": [
+                (
+                    date(2010, 1, 1),
+                    frozenset({"RELIANCE", "OLDCO"}),
+                    "nse_events_reconstructed",
+                    "changes",
+                ),
+                (date(2012, 1, 1), frozenset({"RELIANCE"}), "nse_events_reconstructed", "changes"),
+                (
+                    date(2015, 12, 20),
+                    frozenset({"RELIANCE"}),
+                    "nse_events_reconstructed",
+                    "changes",
+                ),
+                (date(2016, 1, 31), frozenset({"RELIANCE"}), "nse_monthly_pdf", "monthly"),
+            ]
+        }
+        df, cov, unresolved = self.build(
+            monkeypatch,
+            lists,
+            [("INE002A", "RELIANCE", date(2016, 1, 1), date(2026, 11, 27))],
+            [("INE002A", date(2026, 11, 27))],
+        )
+        assert df["security_id"].tolist() == ["INE002A"]
+        assert df["valid_from"].iloc[0] == date(2016, 1, 1)  # clipped to price history
+        assert cov["covered_from"].min() == date(2016, 1, 1)
+        assert "OLDCO" not in unresolved.get("NIFTY500", [])  # ended before prices: skipped
+
+    def test_membership_ends_when_the_stock_stops_trading(self, monkeypatch):
+        lists = {
+            "NIFTY50": [
+                (date(2023, 6, 30), frozenset({"HDFC"}), "nse_monthly_pdf", "monthly"),
+                (date(2023, 7, 31), frozenset({"LTIM"}), "nse_monthly_pdf", "monthly"),
+            ]
+        }
+        df, _, _ = self.build(
+            monkeypatch,
+            lists,
+            [
+                ("INE001A", "HDFC", date(2016, 1, 1), date(2023, 7, 12)),
+                ("INE214T", "LTIM", date(2016, 1, 1), date(2026, 11, 27)),
+            ],
+            [("INE001A", date(2023, 7, 12)), ("INE214T", date(2026, 11, 27))],
+        )
+        hdfc = df[df["symbol"] == "HDFC"].iloc[0]
+        assert hdfc["valid_to"] == date(2023, 7, 12)
+
+
+def test_inference_factors_cover_standard_ratios():
+    from marketdata.nse.build import BONUS_FACTORS, SPLIT_FACTORS, _nearest
+
+    assert {0.1, 0.2, 0.5, 10.0} <= set(SPLIT_FACTORS)
+    assert _nearest(532.0 / 2809.85, SPLIT_FACTORS)[0] == 0.2  # SHRIRAMFIN, Jan 2025
+    f, d = _nearest(340.4 / 512.6, BONUS_FACTORS)  # HINDPETRO bonus 1:2, Jul 2017
+    assert round(f, 4) == 0.6667 and d < 0.06
+
+
+def test_scope_windows():
+    from marketdata.nse.validate import HISTORY_START, Scope
+
+    full = Scope.full(date(2026, 11, 29))
+    inc = Scope.incremental(date(2026, 11, 29))
+    assert full.since == HISTORY_START and full.mode == "full"
+    assert inc.since == date(2026, 11, 19) and inc.mode == "incremental"
+
+
+def test_failing_check_is_reported_not_raised(monkeypatch):
+    from marketdata.nse import validate
+
+    def boom(sm, sc):
+        raise RuntimeError("db down")
+
+    for name in [n for n in dir(validate) if n.startswith("check_")]:
+        monkeypatch.setattr(validate, name, boom)
+    checks = validate.run_all(None, date(2026, 11, 29))
+    assert checks and all(c.status == "fail" and "db down" in c.message for c in checks[:-1])
