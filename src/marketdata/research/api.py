@@ -50,6 +50,33 @@ class MarketData:
         self._constituent_mgr = ConstituentManager(self._sm)
         self._quality_checker = DataQualityChecker(self._sm)
         self._quality_reporter = QualityReportGenerator(self._sm)
+        self._clean = None
+
+    # ── clean, point-in-time NSE data (marketdata.nse) ──────────
+
+    @property
+    def clean(self):
+        """CleanMarketData: NSE-sourced prices and index membership, point in time."""
+        if self._clean is None:
+            from marketdata.nse.read import CleanMarketData
+
+            self._clean = CleanMarketData(self._sm)
+        return self._clean
+
+    def eod(self, symbols=None, start=None, end=None, field="close", adjust="split", as_of=None, label="symbol"):
+        """NSE end-of-day prices (see CleanMarketData.eod). adjust: none | split | total."""
+        return self.clean.eod(symbols=symbols, start=start, end=end, field=field,
+                              adjust=adjust, as_of=as_of, label=label)
+
+    def members(self, index_name, as_of, label="symbol", label_as_of=None):
+        """Point-in-time index members; raises IndexCoverageError outside coverage."""
+        return self.clean.members(index_name, as_of, label=label, label_as_of=label_as_of)
+
+    def membership_history(self, index_name, start, end):
+        return self.clean.membership_history(index_name, start, end)
+
+    def index_coverage(self, index_name):
+        return self.clean.coverage(index_name)
 
     # ── data fetching ───────────────────────────────────────────
 
