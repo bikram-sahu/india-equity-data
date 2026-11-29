@@ -15,6 +15,9 @@ class AbstractDataProvider(ABC):
     """
 
     name: str = "base"
+    # True if fetch_prices already returns split/bonus-adjusted prices, so the
+    # pipeline must not back-adjust them again from corporate actions.
+    prices_adjusted: bool = False
 
     @abstractmethod
     def fetch_prices(
