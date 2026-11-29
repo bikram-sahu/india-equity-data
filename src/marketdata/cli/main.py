@@ -194,7 +194,7 @@ def universe_show(index, as_of):
 @universe.command("load-historical")
 @click.option("--cache-dir", default="nse_data", help="Directory for cached downloads")
 def universe_load_historical(cache_dir):
-    """Load historical index constituents (1998-2022) from NSE archives."""
+    """Load historical index constituents (1998 to last month) from NSE archives."""
     from marketdata.db import SessionManager, create_db_engine
     from marketdata.universe.historical_loader import HistoricalLoader
     from marketdata.universe.historical_store import HistoricalConstituentStore
