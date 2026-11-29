@@ -223,11 +223,8 @@ class CleanMarketData:
             d=as_of,
         )
         if label == "symbol":
-            return (
-                self.symbol_on(df["security_id"].tolist(), as_of)
-                .reindex(df["security_id"])
-                .tolist()
-            )
+            names = self.symbol_on(df["security_id"].tolist(), label_as_of or as_of)
+            return names.reindex(df["security_id"]).tolist()
         return df["security_id"].tolist()
 
     def membership_history(self, index_name: str, start, end) -> pd.DataFrame:

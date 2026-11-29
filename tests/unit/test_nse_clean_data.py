@@ -235,3 +235,28 @@ class TestMembershipHelpers:
             "NIFTY100": [(d, a | b | {"DVR"}, "nse_monthly_pdf", "monthly")],
         }
         assert check_derivation(lists) == {"dates_checked": 1, "mismatches": [(d, 1)]}
+
+
+def test_members_named_by_symbol_on_label_date():
+    """A renamed member keeps one name across a backtest (TATAMOTORS -> TMPV)."""
+    from marketdata.nse.read import CleanMarketData
+
+    class Fake(CleanMarketData):
+        def __init__(self):
+            pass
+
+        def coverage(self, index_name):
+            return pd.DataFrame(
+                {"covered_from": [date(2015, 1, 1)], "covered_to": [date(2026, 12, 31)]}
+            )
+
+        def _read(self, sql, **params):
+            if "FROM index_membership" in sql:
+                return pd.DataFrame({"security_id": ["INE155A"], "symbol": ["TATAMOTORS"]})
+            as_of = params["as_of"]
+            sym = "TMPV" if as_of >= date(2025, 10, 24) else "TATAMOTORS"
+            return pd.DataFrame({"security_id": ["INE155A"], "symbol": [sym]})
+
+    md = Fake()
+    assert md.members("NIFTY50", "2024-06-30", label="symbol") == ["TATAMOTORS"]
+    assert md.members("NIFTY50", "2024-06-30", label="symbol", label_as_of="2025-12-31") == ["TMPV"]
