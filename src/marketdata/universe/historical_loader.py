@@ -2,7 +2,7 @@
 
 Two data sources:
 1. IndexInclExcl.xls (NSE Archives) — add/remove events, Aug 1998 – Sep 2020.
-2. Monthly weightage ZIPs (niftyindices.com) — snapshots, Apr 2013 – Mar 2022.
+2. Monthly weightage ZIPs (niftyindices.com) — snapshots, Apr 2013 to last month.
    Contains data for multiple indices (NIFTY50, 100, 200, 500, etc.).
 
 This module is pure Python with no DB dependency — returns plain data structures.
@@ -15,6 +15,7 @@ import re
 import warnings
 import zipfile
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 import pandas as pd
 import requests
@@ -102,12 +103,60 @@ class HistoricalData:
     unresolved_names: set = field(default_factory=set)
 
 
+# Words that may follow an index name in a file name without changing which
+# index it is ("NIFTY 500 weightage.pdf"). Anything else after the index name
+# means a different index built from it, e.g. "NIFTY50 Value 20", "NIFTY100
+# Liquid 15" or "NIFTY 50 Equal Weight", whose files sit in the same ZIPs.
+_GENERIC_SUFFIX_WORDS = {
+    "weightage", "weightages", "weights", "data", "report", "list",
+    "constituents", "market", "cap", "index", "file",
+}
+
+# Nominal constituent counts; a parsed list far below this is a parsing or
+# matching error, not a real snapshot.
+NOMINAL_SIZES = {
+    "NIFTY50": 50,
+    "NIFTYNEXT50": 50,
+    "NIFTY100": 100,
+    "NIFTY200": 200,
+    "NIFTY500": 500,
+    "NIFTYMIDCAP50": 50,
+    "NIFTYMIDCAP100": 100,
+    "NIFTYMIDCAP150": 150,
+    "NIFTYSMALLCAP50": 50,
+    "NIFTYSMALLCAP100": 100,
+    "NIFTYSMALLCAP250": 250,
+    "NIFTYMIDSMALLCAP400": 400,
+    "NIFTYLARGEMIDCAP250": 250,
+}
+MIN_SIZE_FRACTION = 0.9
+
+_MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+
+
+def _normalize_filename(filename: str) -> str:
+    """'NIFTY_50_Feb2021.pdf' -> 'nifty 50'; 'nifty50_Feb2016.pdf' -> 'nifty 50'."""
+    s = os.path.basename(filename).lower()
+    s = re.sub(r"\.(pdf|csv|xlsx?)$", "", s)
+    s = re.sub(r"[_\-]+", " ", s)
+    s = re.sub(rf"\b({_MONTHS})[a-z]*\s*(19|20)\d{{2}}\b", " ", s)  # month-year suffix
+    s = re.sub(r"\bnifty(?=\d)", "nifty ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def _identify_index(filename: str) -> str | None:
-    """Identify index name from a filename."""
-    fl = filename.lower()
+    """Identify a broad index from a file name, or None.
+
+    The index name must start the (normalised) file name and be followed only
+    by generic words, so strategy indices built on it are not mistaken for it.
+    """
+    name = _normalize_filename(filename)
     for keyword in _SORTED_KEYWORDS:
-        if keyword in fl:
-            return INDEX_KEYWORDS[keyword]
+        key = re.sub(r"\bnifty(?=\d)", "nifty ", keyword)
+        if name == key or name.startswith(key + " "):
+            rest = name[len(key):].split()
+            if all(word in _GENERIC_SUFFIX_WORDS for word in rest):
+                return INDEX_KEYWORDS[keyword]
     return None
 
 
@@ -135,8 +184,12 @@ def _normalize_name(name: str) -> str:
     return s
 
 
-def _month_keys(start=(2013, 4), end=(2022, 3)) -> list[str]:
-    """Generate URL month keys: 'Apr2013', 'May2013', ..., 'Mar2022'."""
+def _month_keys(start=(2013, 4), end: tuple[int, int] | None = None) -> list[str]:
+    """Generate URL month keys from Apr 2013 to ``end`` (default: last full month)."""
+    if end is None:
+        first_of_month = date.today().replace(day=1)
+        last = first_of_month - timedelta(days=1)
+        end = (last.year, last.month)
     keys = []
     y, m = start
     while (y, m) <= end:
@@ -433,6 +486,14 @@ class HistoricalLoader:
                 symbols = sorted(
                     {entry["symbol"] for entry in rows if "symbol" in entry}
                 )
+
+                nominal = NOMINAL_SIZES.get(index_name)
+                if nominal and len(symbols) < MIN_SIZE_FRACTION * nominal:
+                    logger.warning(
+                        "%s %s: %s gave %d symbols (expected ~%d); skipped",
+                        index_name, ts.date(), fname, len(symbols), nominal,
+                    )
+                    continue
 
                 if symbols:
                     snapshots.setdefault(index_name, {})[ts] = symbols

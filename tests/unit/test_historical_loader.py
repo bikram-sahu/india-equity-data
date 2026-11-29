@@ -1,11 +1,13 @@
 """Unit tests for historical_loader — no DB, no network (mocked HTTP)."""
 
+import calendar
 import io
 import zipfile
+from datetime import date, timedelta
+from unittest.mock import patch
 
 import pandas as pd
-
-from unittest.mock import patch
+import pytest
 
 from marketdata.universe.historical_loader import (
     HistoricalLoader,
@@ -49,13 +51,14 @@ def _make_zip_with_multiple_csvs(files: dict[str, str]) -> bytes:
 
 
 class TestMonthKeys:
-    def test_default_range(self):
+    def test_default_range_runs_to_last_full_month(self):
         keys = _month_keys()
+        last = date.today().replace(day=1) - timedelta(days=1)
         assert keys[0] == "Apr2013"
-        assert keys[-1] == "Mar2022"
+        assert keys[-1] == f"{calendar.month_abbr[last.month]}{last.year}"
 
-    def test_count(self):
-        keys = _month_keys()
+    def test_explicit_end(self):
+        keys = _month_keys(end=(2022, 3))
         # Apr 2013 to Mar 2022 = 9 years = 108 months
         assert len(keys) == 108
 
@@ -83,6 +86,33 @@ class TestIdentifyIndex:
     def test_nifty500_before_nifty50(self):
         """'nifty 500' should NOT match 'nifty 50' — longer patterns first."""
         assert _identify_index("nifty 500.pdf") == "NIFTY500"
+
+    @pytest.mark.parametrize(
+        "filename, expected",
+        [
+            # niftyindices.com names since 2017 use underscores
+            ("NIFTY_50_Feb2021.pdf", "NIFTY50"),
+            ("NIFTY_100_Feb2021.pdf", "NIFTY100"),
+            ("NIFTY_500_Feb2021.pdf", "NIFTY500"),
+            ("NIFTY_Next_50_Jun2024.pdf", "NIFTYNEXT50"),
+            ("nifty50_Feb2016.pdf", "NIFTY50"),
+        ],
+    )
+    def test_underscore_file_names(self, filename, expected):
+        assert _identify_index(filename) == expected
+
+    @pytest.mark.parametrize(
+        "filename",
+        [
+            "NIFTY50_Value_20_Feb2021.pdf",
+            "NIFTY100_Liquid_15_Feb2021.pdf",
+            "NIFTY_50_Equal_Weight_Jun2024.pdf",
+            "NIFTY500_Multicap_50_25_25_Feb2021.pdf",
+        ],
+    )
+    def test_strategy_indices_are_not_the_parent_index(self, filename):
+        """These 20/15-stock files were stored as NIFTY50/NIFTY100 snapshots."""
+        assert _identify_index(filename) is None
 
 
 class TestExtractTableColumns:
@@ -178,8 +208,12 @@ class TestMultiIndexExtraction:
     """Verify that multiple indices are extracted from a single ZIP."""
 
     def test_multi_index_from_zip(self):
-        csv_50 = "Symbol,Security Name\nRELIANCE,Reliance Industries Ltd.\nTCS,Tata Consultancy Services Ltd.\n"
-        csv_500 = "Symbol,Security Name\nRELIANCE,Reliance Industries Ltd.\nINFY,Infosys Ltd.\nHDFCBANK,HDFC Bank Ltd.\n"
+        def csv(n):
+            # Full-size lists: shorter ones are rejected as parsing errors
+            rows = ["RELIANCE,Reliance Industries Ltd."] + [f"S{i},Company {i} Ltd." for i in range(n - 1)]
+            return "Symbol,Security Name\n" + "\n".join(rows) + "\n"
+
+        csv_50, csv_500 = csv(50), csv(500)
 
         files = {
             "NIFTY 50 weightage.csv": csv_50,
@@ -196,8 +230,8 @@ class TestMultiIndexExtraction:
 
         assert "NIFTY50" in snapshots
         assert "NIFTY500" in snapshots
-        assert len(snapshots["NIFTY50"][ts]) == 2
-        assert len(snapshots["NIFTY500"][ts]) == 3
+        assert len(snapshots["NIFTY50"][ts]) == 50
+        assert len(snapshots["NIFTY500"][ts]) == 500
         assert "RELIANCE" in name_to_symbol.values()
 
 
@@ -330,3 +364,19 @@ class TestFuzzyResolve:
             )
         assert "B" in still_unresolved
         assert result_map == {"A": "SYM_A"}
+
+
+class TestSnapshotSizeCheck:
+    def test_short_list_for_known_index_is_skipped(self):
+        csv = "Symbol,Security Name\n" + "\n".join(f"S{i},Co {i}" for i in range(20))
+        zip_bytes = _make_zip_with_csv("NIFTY_50_Feb2021.csv", csv)
+        snaps, names = {}, {}
+        HistoricalLoader()._process_zip(zip_bytes, pd.Timestamp("2021-02-01"), snaps, names)
+        assert "NIFTY50" not in snaps
+
+    def test_full_list_is_kept(self):
+        csv = "Symbol,Security Name\n" + "\n".join(f"S{i},Co {i}" for i in range(50))
+        zip_bytes = _make_zip_with_csv("NIFTY_50_Feb2021.csv", csv)
+        snaps, names = {}, {}
+        HistoricalLoader()._process_zip(zip_bytes, pd.Timestamp("2021-02-01"), snaps, names)
+        assert len(snaps["NIFTY50"][pd.Timestamp("2021-02-01")]) == 50
