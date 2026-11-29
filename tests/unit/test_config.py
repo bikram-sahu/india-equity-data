@@ -20,8 +20,25 @@ class TestDatabaseConfig:
 
     def test_custom_values(self):
         cfg = DatabaseConfig(url="postgresql://test:test@db:5432/testdb", pool_size=10)
-        assert cfg.url == "postgresql://test:test@db:5432/testdb"
+        assert cfg.url == "postgresql+psycopg://test:test@db:5432/testdb"
         assert cfg.pool_size == 10
+
+    @pytest.mark.parametrize(
+        "url, expected",
+        [
+            ("postgresql://u@h/d", "postgresql+psycopg://u@h/d"),
+            ("postgres://u@h/d", "postgresql+psycopg://u@h/d"),
+            ("postgresql+psycopg2://u@h/d", "postgresql+psycopg2://u@h/d"),
+            ("sqlite:///x.db", "sqlite:///x.db"),
+        ],
+    )
+    def test_bare_postgres_url_names_psycopg_driver(self, url, expected):
+        assert DatabaseConfig(url=url).url == expected
+
+    def test_default_url_resolves_to_psycopg(self):
+        from sqlalchemy.engine import make_url
+
+        assert make_url(DatabaseConfig().url).get_dialect().driver == "psycopg"
 
 
 class TestProviderConfig:
