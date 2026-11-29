@@ -1,6 +1,6 @@
-# marketdata
+# India Equity Data
 
-Indian equity market data for multi-factor research and backtesting. It fetches prices, fundamentals, corporate actions and index membership from several providers, cleans and adjusts them, and stores everything in TimescaleDB behind a single research API.
+Python package `marketdata`: Indian equity market data for multi-factor research and backtesting. It fetches prices, fundamentals, corporate actions and index membership from several providers, cleans and adjusts them, and stores everything in TimescaleDB behind a single research API.
 
 ## Features
 
@@ -15,7 +15,7 @@ Indian equity market data for multi-factor research and backtesting. It fetches 
 ```bash
 make dev          # install with all extras
 cp .env.example .env
-make docker-up    # start TimescaleDB on localhost:5433
+make docker-up    # start TimescaleDB on 127.0.0.1:5433 (set POSTGRES_PASSWORD in .env first)
 make db-init      # run migrations
 ```
 
@@ -58,3 +58,7 @@ make test-unit
 make lint
 make typecheck
 ```
+
+## License
+
+MIT. Data fetched from Yahoo Finance, NSE and other providers is subject to their terms of use; none is redistributed here.

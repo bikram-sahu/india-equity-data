@@ -7,9 +7,9 @@ services:
     environment:
       POSTGRES_DB: marketdata
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - marketdata_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -24,9 +24,9 @@ services:
     container_name: marketdata_pgadmin
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@marketdata.dev
-      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
     ports:
-      - "5051:80"
+      - "127.0.0.1:5051:80"
     depends_on:
       timescaledb:
         condition: service_healthy
