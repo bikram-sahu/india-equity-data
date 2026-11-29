@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 # Import Base to get metadata for autogeneration
+from marketdata.core.config import with_psycopg_driver  # noqa: E402
 from marketdata.db.models import Base  # noqa: E402
 
 # This is the Alembic Config object, which provides access to the .ini file values
@@ -36,6 +37,9 @@ target_metadata = Base.metadata
 database_url = os.environ.get("DATABASE_URL") or os.environ.get("DB_URL")
 if database_url:
     config.set_main_option("sqlalchemy.url", database_url)
+config.set_main_option(
+    "sqlalchemy.url", with_psycopg_driver(config.get_main_option("sqlalchemy.url"))
+)
 
 
 def run_migrations_offline() -> None:

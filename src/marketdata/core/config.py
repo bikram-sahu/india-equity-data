@@ -9,8 +9,21 @@ Usage:
     print(config.database.url)
 """
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
+
+
+def with_psycopg_driver(url: str) -> str:
+    """Name the psycopg (v3) driver in a bare PostgreSQL URL.
+
+    SQLAlchemy maps a bare ``postgresql://`` URL to psycopg2 before 2.1 and to
+    psycopg 3 from 2.1, so the driver must be explicit to work on both. URLs
+    that already name a driver (``postgresql+...://``) are left unchanged.
+    """
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return url
 
 
 class DatabaseConfig(BaseSettings):
@@ -26,6 +39,11 @@ class DatabaseConfig(BaseSettings):
     echo: bool = Field(False, description="Echo SQL statements")
 
     model_config = {"env_prefix": "DB_"}
+
+    @field_validator("url")
+    @classmethod
+    def _pin_driver(cls, v: str) -> str:
+        return with_psycopg_driver(v)
 
 
 class ProviderConfig(BaseSettings):
