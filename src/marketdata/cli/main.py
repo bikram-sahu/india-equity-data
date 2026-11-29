@@ -349,3 +349,74 @@ def _parse_universe(universe_str: str, md=None) -> list:
 
 if __name__ == "__main__":
     cli()
+
+
+# ── NSE clean data ──────────────────────────────────────────
+
+
+def _nse_context():
+    from pathlib import Path
+
+    from marketdata.db import SessionManager, create_db_engine
+    from marketdata.nse.sources import NSEArchive
+
+    root = Path.cwd()
+    return SessionManager(create_db_engine()), NSEArchive(root / "data" / "nse_archive"), root
+
+
+@cli.group()
+def nse():
+    """Clean, point-in-time NSE data (raw archives -> clean tables)."""
+
+
+@nse.command("backfill")
+@click.option("--start", required=True, help="First date (YYYY-MM-DD)")
+@click.option("--end", default=None, help="Last date (default: today)")
+def nse_backfill(start, end):
+    """Download and load bhavcopy + corporate actions for a date range."""
+    from datetime import date
+
+    from marketdata.nse import load
+
+    sm, archive, _ = _nse_context()
+    end_d = date.fromisoformat(end) if end else date.today()
+    totals = load.backfill(sm, archive, date.fromisoformat(start), end_d)
+    load.load_symbol_changes(sm, archive)
+    click.echo(f"Loaded: {totals}")
+
+
+@nse.command("rebuild")
+def nse_rebuild():
+    """Rebuild securities, prices, adjustment events and index membership from raw."""
+    from marketdata.nse import build, membership
+
+    sm, _, _ = _nse_context()
+    click.echo(f"Clean tables: {build.rebuild_all(sm)}")
+    res = membership.rebuild_membership(sm)
+    click.echo(f"Membership: {res['intervals']} intervals; derivation check: "
+               f"{res['derivation']['dates_checked']} dates, {len(res['derivation']['mismatches'])} mismatches")
+    click.echo(res["coverage"].to_string(index=False))
+
+
+@nse.command("validate")
+def nse_validate():
+    """Run all data checks and print the results."""
+    from marketdata.nse import validate
+
+    sm, _, _ = _nse_context()
+    checks = validate.run_all(sm)
+    for c in checks:
+        click.echo(f"[{c.status.upper():4}] {c.name}: {c.message}")
+    raise SystemExit(1 if any(c.status == "fail" for c in checks) else 0)
+
+
+@nse.command("daily")
+def nse_daily():
+    """The scheduled job: append new data, rebuild, validate, write data/status/latest.json."""
+    from marketdata.nse.daily import run_daily
+
+    sm, archive, root = _nse_context()
+    report = run_daily(sm, archive, root / "data" / "status")
+    for c in report["checks"]:
+        click.echo(f"[{c['status'].upper():4}] {c['name']}: {c['message']}")
+    raise SystemExit(1 if report["status"] == "fail" else 0)
